@@ -10,7 +10,7 @@ use tokio::{
 };
 
 use crate::backend::{
-  error::AppError, extractor::storage::Storage, state::AppState,
+  error::AppError, extractor::storage::Storage, state::AppState, utils,
 };
 
 #[axum::debug_handler(state = AppState)]
@@ -49,6 +49,9 @@ pub async fn upload_file(
   let filename = urlencoding::decode(filename_encoded)
     .map_err(|_| AppError::new("Failed to decode filename"))?
     .to_string();
+  if !utils::validate::validate_upload_filename(&filename) {
+    return Err(AppError::new("文件名不合法"));
+  }
 
   // Calculate chunk hash
   use sha2::{Digest, Sha256};
@@ -132,6 +135,10 @@ pub async fn abort_file(
   Storage { path: _, root }: Storage,
   Json(dto): Json<AbortFileDto>,
 ) -> Result<impl IntoResponse, AppError> {
+  // 这里会 remove_dir_all，文件名带 `..` 能删掉整个存储目录
+  if !utils::validate::validate_upload_filename(&dto.file) {
+    return Err(AppError::new("文件名不合法"));
+  }
   let storkitty_dir = root.join(".storkitty");
   let chunks_root = storkitty_dir.join("chunks");
   let file_chunks_dir = chunks_root.join(&dto.file);

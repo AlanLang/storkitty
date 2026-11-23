@@ -103,9 +103,51 @@ pub fn validate_path(path: &str) -> bool {
   true
 }
 
+/// 上传文件名校验：只拦截会逃出目标目录的名字，不像 validate_name 那样
+/// 限制 `? * : " | < >` 等在 macOS / Linux 上合法的字符，避免正常文件传不上来
+pub fn validate_upload_filename(name: &str) -> bool {
+  !name.is_empty()
+    && name.len() <= 255
+    && name != "."
+    && name != ".."
+    && !name.contains('/')
+    && !name.contains('\\')
+    && !name.chars().any(|c| c.is_control())
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn test_validate_upload_filename() {
+    // 正常文件名，包括 validate_name 不允许但系统合法的字符
+    for ok in [
+      "a.txt",
+      "你是谁?.pdf",
+      "a:b*c.md",
+      "report.",
+      ".env",
+      "名字 #1.txt",
+    ] {
+      assert!(validate_upload_filename(ok), "{ok} 应该合法");
+    }
+    // 会逃出目标目录或不可用的名字
+    for bad in [
+      "",
+      ".",
+      "..",
+      "../a.txt",
+      "a/b.txt",
+      "/etc/passwd",
+      "..\\a.txt",
+      "a\0b",
+      "a\nb",
+    ] {
+      assert!(!validate_upload_filename(bad), "{bad:?} 应该被拒绝");
+    }
+    assert!(!validate_upload_filename(&"a".repeat(256)));
+  }
 
   #[test]
   fn test_validate_path() {

@@ -25,12 +25,12 @@ pub async fn list_files(
     return Err(AppError::new("存储已禁用"));
   }
   let local_path = PathBuf::from(&storage.local_path).join(path.unwrap_or_default());
-  log::info!("local_path: {}", &local_path.display());
+  log::info!("local_path: {}", local_path.display());
 
   if !local_path.exists() {
     return Err(AppError::new(&format!(
       "目标不存在: {}",
-      &local_path.display()
+      local_path.display()
     )));
   }
 
@@ -39,7 +39,7 @@ pub async fn list_files(
   let entries = match fs::read_dir(&local_path) {
     Ok(v) => v.flatten(),
     Err(err) => {
-      log::warn!("Failed to read directory {:?}: {err}", &local_path);
+      log::warn!("Failed to read directory {:?}: {err}", local_path);
       return Ok(Json(FileListResponse { files: Vec::new() }));
     }
   };

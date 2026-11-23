@@ -10,7 +10,12 @@ use tokio::{
   io::AsyncWriteExt,
 };
 
-use crate::backend::{db, error::AppError, state::AppState, utils::path::split_path};
+use crate::backend::{
+  db,
+  error::AppError,
+  state::AppState,
+  utils::{self, path::split_path},
+};
 
 #[axum::debug_handler(state = AppState)]
 pub async fn cli_upload(
@@ -85,6 +90,9 @@ async fn handle_multipart(
         Some(n) => n.to_string(),
         None => continue,
       };
+      if !utils::validate::validate_upload_filename(&filename) {
+        return Ok((StatusCode::BAD_REQUEST, "Invalid filename").into_response());
+      }
       let data = field.bytes().await?;
       fs::write(dir_path.join(&filename), data).await?;
       return Ok(StatusCode::OK.into_response());
@@ -124,6 +132,9 @@ async fn handle_chunk(
   let filename = urlencoding::decode(&filename_encoded)
     .map_err(|_| AppError::new("Failed to decode filename"))?
     .to_string();
+  if !utils::validate::validate_upload_filename(&filename) {
+    return Ok((StatusCode::BAD_REQUEST, "Invalid filename").into_response());
+  }
 
   // 验证 token：分片上传期间不标记为 used，仅在最后一片合并后标记
   let target_path = {
