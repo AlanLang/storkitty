@@ -25,6 +25,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { TaskProvider, useFileUploadDialog } from "@/hooks/use-task";
 import { formatFileSize } from "@/lib/file";
 import { urlJoin } from "@/lib/urlJoin";
+import { cn } from "@/lib/utils";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import {
@@ -42,19 +43,28 @@ import {
   Link,
   MoreHorizontalIcon,
   MoreVertical,
-  SendToBack,
   Eye,
+  Check,
+  FolderInput,
+  SquareCheckBig,
   SquarePen,
   Timer,
   Trash2,
   UploadIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { useHotkeys } from "react-hotkeys-hook";
 import { toast } from "sonner";
 import { FetchingDrawer } from "./components/fetching-drawer";
 import { FileDropZone } from "./components/file-drop-zone";
 import { FileIcon } from "./components/file-icon";
 import { FileListEmpty } from "./components/file-list-empty";
+import {
+  FileTransferBar,
+  FileTransferProvider,
+  useDropTarget,
+  useFileTransfer,
+} from "./components/file-transfer";
 import { ListContextMenu } from "./components/list-context-menu";
 import { ListDialog, type ListDialogProps } from "./components/list-dialog";
 import { ReadmePreview } from "./components/readme-preview";
@@ -80,7 +90,9 @@ function RouteComponent() {
 
   return (
     <TaskProvider>
-      <FilePage />
+      <FileTransferProvider>
+        <FilePage />
+      </FileTransferProvider>
     </TaskProvider>
   );
 }
@@ -92,6 +104,10 @@ function FilePage() {
   const path = urlJoin(space, _splat ?? "");
   const { openFileDialog } = useFileUploadDialog();
   const isMobile = useIsMobile();
+  const { data: listData } = useFileList({ path });
+  const files = listData?.files ?? [];
+  const transfer = useFileTransfer();
+  useTransferHotkeys(files);
 
   const { mutate: cloneFileMutation } = useMutation({
     mutationFn: cloneFile,
@@ -131,6 +147,11 @@ function FilePage() {
           setOpen({ type: "remote-download", file: null })
         }
         onRefresh={handleRefresh}
+        onSelectAll={
+          files.length > 0
+            ? () => transfer.selectAll(files.map((f) => f.name))
+            : undefined
+        }
       >
         <SidebarInset className="flex-1 flex flex-col">
           <div className="border-b p-4 flex items-center h-18 shrink-0">
@@ -155,8 +176,6 @@ function FilePage() {
               onRename={(file) => setOpen({ type: "rename", file })}
               onEdit={(file) => setOpen({ type: "edit", file })}
               onPreview={(file) => setOpen({ type: "preview", file })}
-              onCopy={(file) => setOpen({ type: "copy", file })}
-              onMove={(file) => setOpen({ type: "move", file })}
               onClone={(file) =>
                 cloneFileMutation({ path, fileName: file.name })
               }
@@ -164,6 +183,7 @@ function FilePage() {
           </FileDropZone>
         </SidebarInset>
       </ListContextMenu>
+      <FileTransferBar items={files} />
       <ListDialog
         path={path}
         open={open}
@@ -181,6 +201,42 @@ function FilePage() {
       />
     </div>
   );
+}
+
+/** 多选与移动/复制的快捷键 */
+function useTransferHotkeys(files: FileInfo[]) {
+  const transfer = useFileTransfer();
+  // 有弹窗（预览、编辑、冲突确认等）打开时不处理列表快捷键
+  const blocked = () => !!document.querySelector('[role="dialog"]');
+  const selectedItems = () =>
+    files.filter((f) => transfer.selected.has(f.name));
+
+  useHotkeys("mod+a", (e) => {
+    if (blocked() || files.length === 0) return;
+    e.preventDefault();
+    transfer.selectAll(files.map((f) => f.name));
+  });
+  useHotkeys("escape", () => {
+    if (blocked()) return;
+    if (transfer.isSelecting) transfer.clearSelection();
+    else if (transfer.pending && !transfer.isTransferring) {
+      transfer.cancelTransfer();
+    }
+  });
+  const cutOrCopy = (e: KeyboardEvent, mode: "move" | "copy") => {
+    // 页面上选中了文字时保留浏览器原本的复制行为
+    if (blocked() || !transfer.isSelecting || window.getSelection()?.toString())
+      return;
+    e.preventDefault();
+    transfer.startTransfer(mode, selectedItems());
+  };
+  useHotkeys("mod+x", (e) => cutOrCopy(e, "move"));
+  useHotkeys("mod+c", (e) => cutOrCopy(e, "copy"));
+  useHotkeys("mod+v", (e) => {
+    if (blocked() || !transfer.pending || transfer.pasteBlockedReason) return;
+    e.preventDefault();
+    transfer.pasteHere();
+  });
 }
 
 interface FileToolbarProps {
@@ -268,45 +324,41 @@ function FileBreadcrumb() {
   const { space, _splat } = Route.useParams();
   const navigate = useNavigate();
   const breadcrumbPaths = _splat === "" ? [] : _splat?.split("/") || [];
+  const goTo = (splat: string) =>
+    navigate({ to: "/list/$space/$", params: { space, _splat: splat } });
 
   return (
     <div className="flex items-center space-x-2 text-sm">
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          navigate({ to: "/list/$space/$", params: { space, _splat: "" } });
-        }}
+      <CrumbButton
+        dir={space}
+        onClick={() => goTo("")}
         className="p-1 h-6 hover:bg-muted"
       >
         <Home className="h-4 w-4" />
-      </Button>
+      </CrumbButton>
 
-      {breadcrumbPaths.map((pathPart, index) => (
-        <div key={pathPart} className="flex items-center space-x-2">
-          <ChevronRight className="h-3 w-3 text-muted-foreground" />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              navigate({
-                to: "/list/$space/$",
-                params: {
-                  space,
-                  _splat: breadcrumbPaths.slice(0, index + 1).join("/"),
-                },
-              });
-            }}
-            className={`p-1 h-6 text-sm hover:bg-muted ${
-              index === breadcrumbPaths.length - 1
-                ? "text-foreground font-medium"
-                : "text-muted-foreground"
-            }`}
+      {breadcrumbPaths.map((pathPart, index) => {
+        const splat = breadcrumbPaths.slice(0, index + 1).join("/");
+        return (
+          <div
+            key={`${index}-${pathPart}`}
+            className="flex items-center space-x-2"
           >
-            {pathPart}
-          </Button>
-        </div>
-      ))}
+            <ChevronRight className="h-3 w-3 text-muted-foreground" />
+            <CrumbButton
+              dir={urlJoin(space, splat)}
+              onClick={() => goTo(splat)}
+              className={`p-1 h-6 text-sm hover:bg-muted ${
+                index === breadcrumbPaths.length - 1
+                  ? "text-foreground font-medium"
+                  : "text-muted-foreground"
+              }`}
+            >
+              {pathPart}
+            </CrumbButton>
+          </div>
+        );
+      })}
 
       {breadcrumbPaths.length === 0 && (
         <>
@@ -318,21 +370,43 @@ function FileBreadcrumb() {
   );
 }
 
+/** 面包屑按钮，同时是拖放目标：把文件拖到上层目录上即可移动过去 */
+function CrumbButton({
+  dir,
+  className,
+  onClick,
+  children,
+}: {
+  dir: string;
+  className?: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  const { isOver, dropProps } = useDropTarget(dir);
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={onClick}
+      className={cn(className, isOver && "bg-primary/15 ring-2 ring-primary")}
+      {...dropProps}
+    >
+      {children}
+    </Button>
+  );
+}
+
 function FileList({
   onDelete,
   onRename,
   onEdit,
   onPreview,
-  onCopy,
-  onMove,
   onClone,
 }: {
   onDelete: (file: FileInfo) => void;
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
   onPreview: (file: FileInfo) => void;
-  onCopy: (file: FileInfo) => void;
-  onMove: (file: FileInfo) => void;
   onClone: (file: FileInfo) => void;
 }) {
   const queryClient = useQueryClient();
@@ -340,6 +414,9 @@ function FileList({
   const navigate = useNavigate();
   const path = urlJoin(space, _splat ?? "");
   const { data, isLoading, error, isPlaceholderData } = useFileList({ path });
+  const { selected, isSelecting, toggleSelect, selectRange } =
+    useFileTransfer();
+  const orderedNames = data?.files.map((f) => f.name) ?? [];
 
   const handleExtract = async (file: FileInfo) => {
     const extractPromise = extractFile({ path, name: file.name });
@@ -371,6 +448,15 @@ function FileList({
     // 只响应连击中的第一下：双击目录时第一下已进入目录，新列表若在双击间隔内加载完，
     // 第二下（detail === 2）会落到新目录同位置的文件上，不能把它当成对该文件的单击
     if (e.detail > 1) return;
+    if (e.shiftKey) {
+      selectRange(file.name, orderedNames);
+      return;
+    }
+    // 按住 ⌘/Ctrl 点击，或已经在多选状态时，单击就是勾选/取消
+    if (e.metaKey || e.ctrlKey || isSelecting) {
+      toggleSelect(file.name);
+      return;
+    }
     if (file.fileType === "folder") {
       if (!isPlaceholderData) {
         navigate({
@@ -425,25 +511,31 @@ function FileList({
   return (
     <>
       {isPlaceholderData && <FetchingDrawer />}
-      <div data-testid="file-list" className="divide-y divide-border border">
+      <ul data-testid="file-list" className="divide-y divide-border border">
         {data?.files.map((file) => (
           <FileListItem
             path={path}
             key={file.name}
             file={file}
+            allFiles={data?.files ?? []}
+            selected={selected.has(file.name)}
+            isSelecting={isSelecting}
             onClick={handleClick}
+            onToggleSelect={(e) =>
+              e.shiftKey
+                ? selectRange(file.name, orderedNames)
+                : toggleSelect(file.name)
+            }
             onDelete={onDelete}
             onRename={onRename}
             onEdit={onEdit}
             onPreview={onPreview}
-            onCopy={onCopy}
-            onMove={onMove}
             onExtract={handleExtract}
             onCompress={handleCompress}
             onClone={onClone}
           />
         ))}
-      </div>
+      </ul>
       {readmeFile && (
         <ReadmePreview
           file={readmeFile}
@@ -458,13 +550,15 @@ function FileList({
 interface FileListItemProps {
   path: string;
   file: FileInfo;
+  allFiles: FileInfo[];
+  selected: boolean;
+  isSelecting: boolean;
   onDelete: (file: FileInfo) => void;
   onRename: (file: FileInfo) => void;
   onClick: (file: FileInfo, e: React.MouseEvent) => void;
+  onToggleSelect: (e: React.MouseEvent) => void;
   onEdit: (file: FileInfo) => void;
   onPreview: (file: FileInfo) => void;
-  onCopy: (file: FileInfo) => void;
-  onMove: (file: FileInfo) => void;
   onExtract: (file: FileInfo) => void;
   onCompress: (file: FileInfo) => void;
   onClone: (file: FileInfo) => void;
@@ -473,19 +567,28 @@ interface FileListItemProps {
 function FileListItem({
   path,
   file,
+  allFiles,
+  selected,
+  isSelecting,
   onClick,
+  onToggleSelect,
   onDelete,
   onRename,
   onEdit,
   onPreview,
-  onCopy,
-  onMove,
   onExtract,
   onCompress,
   onClone,
 }: FileListItemProps) {
   const isFolder = file.fileType === "folder";
   const isCompressed = !isFolder && /\.(zip|tar\.gz|tgz|tar)$/i.test(file.name);
+  const isMobile = useIsMobile();
+  const transfer = useFileTransfer();
+  const { isOver, dropProps } = useDropTarget(urlJoin(path, file.name));
+
+  // 对已选中的条目操作时作用于全部选中项，否则只作用于当前条目
+  const targetItems = () =>
+    selected ? allFiles.filter((f) => transfer.selected.has(f.name)) : [file];
 
   const baseItems: MenuListProps["items"] = [
     {
@@ -494,14 +597,19 @@ function FileListItem({
       onClick: () => onRename(file),
     },
     {
-      label: "复制",
-      icon: <Copy className="mr-2 h-4 w-4" />,
-      onClick: () => onCopy(file),
+      label: "移动到…",
+      icon: <FolderInput className="mr-2 h-4 w-4" />,
+      onClick: () => transfer.startTransfer("move", targetItems()),
     },
     {
-      label: "移动",
-      icon: <SendToBack className="mr-2 h-4 w-4" />,
-      onClick: () => onMove(file),
+      label: "复制到…",
+      icon: <Copy className="mr-2 h-4 w-4" />,
+      onClick: () => transfer.startTransfer("copy", targetItems()),
+    },
+    {
+      label: selected ? "取消选择" : "选择",
+      icon: <SquareCheckBig className="mr-2 h-4 w-4" />,
+      onClick: () => transfer.toggleSelect(file.name),
     },
     ...(isCompressed
       ? [
@@ -583,11 +691,55 @@ function FileListItem({
       items={items}
       onClick={(e) => onClick(file, e)}
     >
-      <div className="flex items-center justify-between p-3 hover:bg-muted/50 data-[state=open]:bg-muted/50 has-data-[[state=open]]:bg-muted/50 cursor-pointer group mt-0">
+      <li
+        draggable={!isMobile}
+        onDragStart={(e) => transfer.beginDrag(e, targetItems())}
+        onDragEnd={transfer.endDrag}
+        {...(isFolder ? dropProps : {})}
+        className={cn(
+          "flex items-center justify-between p-3 hover:bg-muted/50 data-[state=open]:bg-muted/50 has-data-[[state=open]]:bg-muted/50 cursor-pointer group mt-0",
+          selected && "bg-primary/5 hover:bg-primary/10",
+          isOver && "bg-primary/10 outline-2 -outline-offset-2 outline-primary",
+        )}
+      >
         <div className="flex items-center space-x-3 flex-1 min-w-0">
-          <div className="w-8 h-8 flex items-center justify-center rounded bg-muted group-hover:bg-muted/80">
-            <FileIcon fileInfo={file} />
-          </div>
+          {/* 图标兼作勾选框：悬停或多选时显示勾选框 */}
+          <button
+            type="button"
+            aria-pressed={selected}
+            aria-label={`选择 ${file.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(e);
+            }}
+            className="relative w-8 h-8 shrink-0 flex items-center justify-center rounded bg-muted group-hover:bg-muted/80 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span
+              className={cn(
+                "flex",
+                selected || isSelecting ? "hidden" : "md:group-hover:hidden",
+              )}
+            >
+              <FileIcon fileInfo={file} />
+            </span>
+            <span
+              className={cn(
+                "absolute inset-0 items-center justify-center",
+                selected || isSelecting ? "flex" : "hidden md:group-hover:flex",
+              )}
+            >
+              <span
+                className={cn(
+                  "size-[18px] rounded border flex items-center justify-center transition-colors",
+                  selected
+                    ? "bg-primary border-primary text-primary-foreground"
+                    : "border-muted-foreground/50 bg-background",
+                )}
+              >
+                {selected && <Check className="size-3.5" strokeWidth={3} />}
+              </span>
+            </span>
+          </button>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium min-w-0 truncate flex-1">
               {file.name}
@@ -619,7 +771,7 @@ function FileListItem({
             </MenuList>
           </div>
         </div>
-      </div>
+      </li>
     </MenuList>
   );
 }

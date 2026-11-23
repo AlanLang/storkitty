@@ -2,7 +2,6 @@ import { FileType, type FileInfo } from "@/api/file/list";
 import { FileCreateDialog } from "./file-create-dialog";
 import { FileDeleteDialog } from "./file-delete-dialog";
 import { FileEditDialog } from "./file-edit/file-edit-dialog";
-import { FileMoveDialog } from "./file-move-dialog";
 import { FilePreviewDialog } from "./file-preview-dialog";
 import { FileRenameDialog } from "./file-rename-dialog";
 import { FolderCreateDialog } from "./folder-create-dialog";
@@ -20,9 +19,7 @@ export interface ListDialogProps {
       | "create-file"
       | "edit"
       | "preview"
-      | "remote-download"
-      | "copy"
-      | "move";
+      | "remote-download";
     file: FileInfo | null;
     defaultName?: string;
   } | null;
@@ -110,24 +107,6 @@ export function ListDialog({
       <RemoteDownloadDialog
         path={path}
         isOpen={open?.type === "remote-download"}
-        onCancel={onCancel}
-        onFinish={onFinish}
-      />
-
-      <FileMoveDialog
-        path={path}
-        file={file ?? null}
-        mode="copy"
-        isOpen={open?.type === "copy"}
-        onCancel={onCancel}
-        onFinish={onFinish}
-      />
-
-      <FileMoveDialog
-        path={path}
-        file={file ?? null}
-        mode="move"
-        isOpen={open?.type === "move"}
         onCancel={onCancel}
         onFinish={onFinish}
       />

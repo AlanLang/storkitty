@@ -115,9 +115,26 @@ pub fn validate_upload_filename(name: &str) -> bool {
     && !name.chars().any(|c| c.is_control())
 }
 
+/// 已有文件的相对路径校验（如 `files/a/b.txt`）：每一段都不能是 `.`、`..` 或含分隔符，
+/// 保证拼接后不会逃出存储目录；同样不限制 `?` 等合法字符，避免已有文件无法操作
+pub fn is_safe_relative_path(path: &str) -> bool {
+  let mut segments = path.split('/').filter(|s| !s.is_empty()).peekable();
+  segments.peek().is_some() && segments.all(validate_upload_filename)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn test_is_safe_relative_path() {
+    for ok in ["files", "files/a/b.txt", "/files/你是谁?.pdf", "files/a/"] {
+      assert!(is_safe_relative_path(ok), "{ok} 应该合法");
+    }
+    for bad in ["", "/", "files/../etc", "files/./a", "..", "files/a\\..\\b"] {
+      assert!(!is_safe_relative_path(bad), "{bad:?} 应该被拒绝");
+    }
+  }
 
   #[test]
   fn test_validate_upload_filename() {

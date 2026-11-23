@@ -11,6 +11,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import { useTaskDrawer } from "@/hooks/use-task";
+import { useFileTransfer } from "./file-transfer";
 
 interface ListContextMenuProps {
   children: React.ReactNode;
@@ -20,6 +21,7 @@ interface ListContextMenuProps {
   onCreateFile: (defaultName?: string) => void;
   onRemoteDownload: () => void;
   onRefresh: () => void;
+  onSelectAll?: () => void;
   disabled: boolean;
 }
 export function ListContextMenu({
@@ -28,6 +30,7 @@ export function ListContextMenu({
   ...props
 }: ListContextMenuProps) {
   const { open, setOpen } = useTaskDrawer();
+  const { pending, pasteHere, pasteBlockedReason } = useFileTransfer();
   if (disabled) {
     return children;
   }
@@ -35,6 +38,20 @@ export function ListContextMenu({
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-52">
+        {pending && (
+          <>
+            <ContextMenuItem
+              inset
+              disabled={!!pasteBlockedReason}
+              onClick={pasteHere}
+            >
+              {pending.mode === "move" ? "移动" : "复制"} {pending.items.length}{" "}
+              项到这里
+              <ContextMenuShortcut>⌘v</ContextMenuShortcut>
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+          </>
+        )}
         <ContextMenuItem inset onClick={props.onUpload}>
           上传文件
           <ContextMenuShortcut>⌘u</ContextMenuShortcut>
@@ -91,11 +108,11 @@ export function ListContextMenu({
           离线下载指示器
         </ContextMenuCheckboxItem>
         <ContextMenuSeparator />
-        <ContextMenuItem inset>
-          多选
-          <ContextMenuShortcut>⌘e</ContextMenuShortcut>
-        </ContextMenuItem>
-        <ContextMenuItem inset>
+        <ContextMenuItem
+          inset
+          disabled={!props.onSelectAll}
+          onClick={props.onSelectAll}
+        >
           全选
           <ContextMenuShortcut>⌘a</ContextMenuShortcut>
         </ContextMenuItem>
