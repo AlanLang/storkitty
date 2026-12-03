@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { HTTPError } from "ky";
-import { Copy, FolderInput, Loader2, X } from "lucide-react";
+import { Copy, Download, FolderInput, Loader2, X } from "lucide-react";
 import {
   createContext,
   type DragEvent,
@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { downloadItems } from "../utils/downloadFile";
 
 export type TransferMode = "move" | "copy";
 
@@ -595,6 +596,18 @@ export function FileTransferBar({ items }: { items: FileInfo[] }) {
               </Button>
             )}
             <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="下载"
+                onClick={() => {
+                  downloadItems(path, selectedItems);
+                  clearSelection();
+                }}
+              >
+                <Download />
+                <span className="hidden sm:inline">下载</span>
+              </Button>
               <Button
                 variant="outline"
                 size="sm"

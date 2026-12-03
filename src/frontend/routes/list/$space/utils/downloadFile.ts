@@ -1,21 +1,10 @@
+import { createZipTicket } from "@/api/file/download-zip";
+import { type FileInfo, FileType } from "@/api/file/list";
+import { HTTPError } from "ky";
+import { toast } from "sonner";
+
 export function downloadFile(path: string, fileName: string) {
-  console.log("path", path);
-  console.log("fileName", fileName);
-  const url = createDownloadUrl(path, fileName);
-  console.log("url", url);
-  // 创建一个临时的a标签来触发下载
-  const link = document.createElement("a");
-  link.href = url;
-
-  // 如果提供了文件名，设置下载属性
-  if (fileName) {
-    link.download = fileName;
-  }
-
-  // 添加到DOM，点击，然后移除
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  triggerDownload(createDownloadUrl(path, fileName), fileName);
 }
 
 export function createDownloadUrl(path: string, fileName: string) {
@@ -23,4 +12,42 @@ export function createDownloadUrl(path: string, fileName: string) {
   const urlPath = path.endsWith("/") ? path : `${path}/`;
   const url = `${baseUrl}/download/${urlPath}${fileName}`;
   return url;
+}
+
+/** 下载多个文件 / 文件夹：只有一个文件时直接下载，否则由服务端打包成 zip */
+export async function downloadItems(path: string, items: FileInfo[]) {
+  if (items.length === 0) return;
+  if (items.length === 1 && items[0].fileType === FileType.File) {
+    downloadFile(path, items[0].name);
+    return;
+  }
+  try {
+    const { token } = await createZipTicket({
+      path,
+      names: items.map((i) => i.name),
+    });
+    triggerDownload(`${window.location.origin}/download-zip/${token}`);
+    toast.success(
+      items.length === 1
+        ? `正在打包下载「${items[0].name}」`
+        : `正在打包下载 ${items.length} 项`,
+    );
+  } catch (error) {
+    const message =
+      error instanceof HTTPError
+        ? await error.response.text().catch(() => "")
+        : "";
+    toast.error(message ? `下载失败：${message}` : "下载失败");
+  }
+}
+
+/** 创建一个临时的 a 标签来触发下载 */
+function triggerDownload(url: string, fileName?: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  // 设置了 download 时以它为文件名；不设置则用响应头里的文件名
+  link.download = fileName ?? "";
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }

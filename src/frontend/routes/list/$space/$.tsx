@@ -69,7 +69,7 @@ import { ListContextMenu } from "./components/list-context-menu";
 import { ListDialog, type ListDialogProps } from "./components/list-dialog";
 import { ReadmePreview } from "./components/readme-preview";
 import { FileListSidebar } from "./components/sidebar";
-import { createDownloadUrl, downloadFile } from "./utils/downloadFile";
+import { createDownloadUrl, downloadItems } from "./utils/downloadFile";
 import { writeTextIntoClipboard } from "./utils/writeTextIntoClipboard";
 
 export const Route = createFileRoute("/list/$space/$")({
@@ -591,6 +591,15 @@ function FileListItem({
     selected ? allFiles.filter((f) => transfer.selected.has(f.name)) : [file];
 
   const baseItems: MenuListProps["items"] = [
+    ...(isFolder
+      ? [
+          {
+            label: "下载",
+            icon: <CloudDownload className="mr-2 h-4 w-4" />,
+            onClick: () => downloadItems(path, targetItems()),
+          },
+        ]
+      : []),
     {
       label: "重命名",
       icon: <FolderPen className="mr-2 h-4 w-4" />,
@@ -656,9 +665,7 @@ function FileListItem({
         {
           label: "下载",
           icon: <CloudDownload className="mr-2 h-4 w-4" />,
-          onClick: () => {
-            downloadFile(path, file.name);
-          },
+          onClick: () => downloadItems(path, targetItems()),
         },
         {
           label: "复制链接",

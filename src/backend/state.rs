@@ -17,9 +17,21 @@ pub struct UploadTokenEntry {
 
 pub type UploadTokens = Arc<Mutex<HashMap<String, UploadTokenEntry>>>;
 
+/// 批量下载票据：登录后换取，凭它通过普通链接下载打包好的 zip
+pub struct DownloadTicket {
+  /// 条目所在文件夹的本地路径
+  pub dir: std::path::PathBuf,
+  pub names: Vec<String>,
+  pub zip_name: String,
+  pub created_at: Instant,
+}
+
+pub type DownloadTickets = Arc<Mutex<HashMap<String, DownloadTicket>>>;
+
 #[derive(Clone)]
 pub struct AppState {
   pub conn: DBConnection,
   pub webauthn: Arc<Webauthn>,
   pub upload_tokens: UploadTokens,
+  pub download_tickets: DownloadTickets,
 }

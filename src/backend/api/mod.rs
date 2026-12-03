@@ -1,6 +1,7 @@
 mod app;
 mod cli_upload;
 mod download;
+mod download_zip;
 mod file;
 mod folder;
 mod login;
@@ -31,11 +32,16 @@ pub async fn start_server() -> anyhow::Result<()> {
     conn,
     webauthn: Arc::new(webauthn),
     upload_tokens: Arc::new(Mutex::new(HashMap::new())),
+    download_tickets: Arc::new(Mutex::new(HashMap::new())),
   };
 
   let app = Router::<AppState>::new()
     .nest("/api", create_api_router())
     .route("/download/{*path}", routing::get(download::download_file))
+    .route(
+      "/download-zip/{token}",
+      routing::get(download_zip::download_zip),
+    )
     .route("/open/{*path}", routing::get(open::file_open))
     .fallback_service(
       get_service(ServeDir::new("./web").fallback(ServeFile::new("./web/index.html")))
@@ -94,6 +100,10 @@ fn create_api_router() -> Router<AppState> {
     .nest(
       "/upload-script",
       upload_script::create_upload_script_router(),
+    )
+    .route(
+      "/file/download-zip/{*path}",
+      routing::post(download_zip::create_zip_ticket).layer(middleware::from_fn(auth_middleware)),
     )
     .route(
       "/file/cli-upload/{*path}",
