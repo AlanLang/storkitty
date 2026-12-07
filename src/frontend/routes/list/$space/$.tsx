@@ -107,7 +107,16 @@ function FilePage() {
   const { data: listData } = useFileList({ path });
   const files = listData?.files ?? [];
   const transfer = useFileTransfer();
-  useTransferHotkeys(files);
+
+  /** 只有一项时用原来的单项确认框（非空文件夹需输入名称），多项时用批量删除框 */
+  const handleDelete = (items: FileInfo[]) => {
+    if (items.length === 1) {
+      setOpen({ type: "delete", file: items[0] });
+    } else if (items.length > 1) {
+      setOpen({ type: "delete-batch", file: null, files: items });
+    }
+  };
+  useTransferHotkeys(files, handleDelete);
 
   const { mutate: cloneFileMutation } = useMutation({
     mutationFn: cloneFile,
@@ -172,7 +181,7 @@ function FilePage() {
           <FileDropZone className="flex-1 p-4 flex flex-col gap-4">
             <FileBreadcrumb />
             <FileList
-              onDelete={(file) => setOpen({ type: "delete", file })}
+              onDelete={handleDelete}
               onRename={(file) => setOpen({ type: "rename", file })}
               onEdit={(file) => setOpen({ type: "edit", file })}
               onPreview={(file) => setOpen({ type: "preview", file })}
@@ -183,13 +192,17 @@ function FilePage() {
           </FileDropZone>
         </SidebarInset>
       </ListContextMenu>
-      <FileTransferBar items={files} />
+      <FileTransferBar items={files} onDelete={handleDelete} />
       <ListDialog
         path={path}
         open={open}
         onCancel={() => setOpen(null)}
         onEdit={(file) => setOpen({ type: "edit", file })}
         onFinish={() => {
+          // 删掉的项目可能还在选择里，删除后清空选择
+          if (open?.type === "delete" || open?.type === "delete-batch") {
+            transfer.clearSelection();
+          }
           setOpen(null);
           queryClient.invalidateQueries({
             queryKey: [QUERY_KEY, path],
@@ -203,8 +216,11 @@ function FilePage() {
   );
 }
 
-/** 多选与移动/复制的快捷键 */
-function useTransferHotkeys(files: FileInfo[]) {
+/** 多选、移动/复制与删除的快捷键 */
+function useTransferHotkeys(
+  files: FileInfo[],
+  onDelete: (items: FileInfo[]) => void,
+) {
   const transfer = useFileTransfer();
   // 有弹窗（预览、编辑、冲突确认等）打开时不处理列表快捷键
   const blocked = () => !!document.querySelector('[role="dialog"]');
@@ -236,6 +252,12 @@ function useTransferHotkeys(files: FileInfo[]) {
     if (blocked() || !transfer.pending || transfer.pasteBlockedReason) return;
     e.preventDefault();
     transfer.pasteHere();
+  });
+  // Delete，或 macOS 访达习惯的 ⌘⌫：删除选中项（仍会弹出确认框）
+  useHotkeys(["delete", "mod+backspace"], (e) => {
+    if (blocked() || !transfer.isSelecting) return;
+    e.preventDefault();
+    onDelete(selectedItems());
   });
 }
 
@@ -403,7 +425,7 @@ function FileList({
   onPreview,
   onClone,
 }: {
-  onDelete: (file: FileInfo) => void;
+  onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
   onPreview: (file: FileInfo) => void;
@@ -553,7 +575,7 @@ interface FileListItemProps {
   allFiles: FileInfo[];
   selected: boolean;
   isSelecting: boolean;
-  onDelete: (file: FileInfo) => void;
+  onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onClick: (file: FileInfo, e: React.MouseEvent) => void;
   onToggleSelect: (e: React.MouseEvent) => void;
@@ -644,7 +666,7 @@ function FileListItem({
     {
       label: "删除",
       icon: <Trash2 className="mr-2 h-4 w-4" />,
-      onClick: () => onDelete(file),
+      onClick: () => onDelete(targetItems()),
     },
   ];
 

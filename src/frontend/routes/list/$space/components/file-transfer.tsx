@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { HTTPError } from "ky";
-import { Copy, Download, FolderInput, Loader2, X } from "lucide-react";
+import { Copy, Download, FolderInput, Loader2, Trash2, X } from "lucide-react";
 import {
   createContext,
   type DragEvent,
@@ -541,8 +541,15 @@ function ConflictDialog({
   );
 }
 
-/** 底部浮动条：多选时显示批量操作，选好要移动/复制的项目后显示「放到这里」 */
-export function FileTransferBar({ items }: { items: FileInfo[] }) {
+/** 底部浮动条：多选时显示批量操作（删除、下载、复制、移动），选好要移动/复制的项目后显示「放到这里」 */
+export function FileTransferBar({
+  items,
+  onDelete,
+}: {
+  items: FileInfo[];
+  /** 删除选中项：由页面弹出确认框 */
+  onDelete: (items: FileInfo[]) => void;
+}) {
   const {
     path,
     selected,
@@ -596,6 +603,16 @@ export function FileTransferBar({ items }: { items: FileInfo[] }) {
               </Button>
             )}
             <div className="ml-auto flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="删除"
+                className="text-destructive hover:text-destructive"
+                onClick={() => onDelete(selectedItems)}
+              >
+                <Trash2 />
+                <span className="hidden sm:inline">删除</span>
+              </Button>
               <Button
                 variant="outline"
                 size="sm"

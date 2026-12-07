@@ -1,4 +1,5 @@
 import { FileType, type FileInfo } from "@/api/file/list";
+import { BatchDeleteDialog } from "./batch-delete-dialog";
 import { FileCreateDialog } from "./file-create-dialog";
 import { FileDeleteDialog } from "./file-delete-dialog";
 import { FileEditDialog } from "./file-edit/file-edit-dialog";
@@ -14,6 +15,7 @@ export interface ListDialogProps {
   open: {
     type:
       | "delete"
+      | "delete-batch"
       | "rename"
       | "create-folder"
       | "create-file"
@@ -21,6 +23,8 @@ export interface ListDialogProps {
       | "preview"
       | "remote-download";
     file: FileInfo | null;
+    /** delete-batch 时要删除的全部项目 */
+    files?: FileInfo[];
     defaultName?: string;
   } | null;
   onCancel: () => void;
@@ -53,6 +57,14 @@ export function ListDialog({
         name={file?.name ?? ""}
         size={file?.size ?? undefined}
         isOpen={open?.type === "delete" && file?.fileType === FileType.File}
+        onCancel={onCancel}
+        onFinish={onFinish}
+      />
+
+      <BatchDeleteDialog
+        path={path}
+        items={open?.type === "delete-batch" ? (open.files ?? []) : []}
+        isOpen={open?.type === "delete-batch"}
         onCancel={onCancel}
         onFinish={onFinish}
       />
