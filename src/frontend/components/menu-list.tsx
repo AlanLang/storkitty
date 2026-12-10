@@ -16,6 +16,7 @@ import {
 interface MenuItem {
   label: string;
   icon: React.ReactNode;
+  variant?: "default" | "destructive";
   onClick: () => void;
 }
 
@@ -63,6 +64,7 @@ export function MenuList({
             return (
               <ContextMenuItem
                 key={item.label}
+                variant={item.variant}
                 onClick={(e) => {
                   e.stopPropagation();
                   item.onClick();
@@ -87,6 +89,8 @@ export function MenuList({
           }
           return (
             <DropdownMenuItem
+              key={item.label}
+              variant={item.variant}
               onClick={(e) => {
                 e.stopPropagation();
                 item.onClick();

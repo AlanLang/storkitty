@@ -33,9 +33,9 @@ import { downloadItems } from "../utils/downloadFile";
 export type TransferMode = "move" | "copy";
 
 /** 拖拽列表条目时携带的数据类型，和从系统拖入文件（"Files"）区分开 */
-const DRAG_MIME = "application/x-storkitty-items";
+export const DRAG_MIME = "application/x-storkitty-items";
 
-interface PendingTransfer {
+export interface PendingTransfer {
   mode: TransferMode;
   /** 源文件夹，如 files/aaa */
   from: string;
@@ -59,6 +59,7 @@ interface FileTransferContextValue {
   toggleSelect: (name: string) => void;
   selectRange: (name: string, orderedNames: string[]) => void;
   selectAll: (names: string[]) => void;
+  deselect: (names: string[]) => void;
   clearSelection: () => void;
   // ---- 移动 / 复制 ----
   pending: PendingTransfer | null;
@@ -71,8 +72,12 @@ interface FileTransferContextValue {
   /** 当前文件夹能否作为粘贴目标；不能时返回原因 */
   pasteBlockedReason: string | null;
   // ---- 拖放 ----
+  /** 当前正在拖拽的项目（用于展示底部垃圾桶投放区等） */
+  draggingTransfer: PendingTransfer | null;
   beginDrag: (e: DragEvent, items: FileInfo[]) => void;
   endDrag: () => void;
+  /** 拖放到非文件夹目标（如底部垃圾桶）时取出并结束拖拽 */
+  consumeDrag: () => PendingTransfer | null;
   /** 拖到某个文件夹上时是否可以放下 */
   canDropOn: (targetDir: string) => boolean;
   dropOn: (e: DragEvent, targetDir: string) => void;
@@ -138,6 +143,20 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   const [conflictRequest, setConflictRequest] =
     useState<ConflictRequest | null>(null);
   const dragging = useRef<PendingTransfer | null>(null);
+  const [draggingTransfer, setDraggingTransfer] =
+    useState<PendingTransfer | null>(null);
+
+  // 兜底：浏览器在任意位置结束拖拽时清理拖拽态
+  useEffect(() => {
+    const clear = () => {
+      if (dragging.current) {
+        dragging.current = null;
+        setDraggingTransfer(null);
+      }
+    };
+    window.addEventListener("dragend", clear);
+    return () => window.removeEventListener("dragend", clear);
+  }, []);
 
   // 进入其他文件夹时清空选择（待粘贴的项目保留，用来跨文件夹粘贴）
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在路径变化时触发
@@ -174,6 +193,27 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
 
   const selectAll = useCallback((names: string[]) => {
     setSelected(new Set(names));
+  }, []);
+
+  const deselect = useCallback((names: string[]) => {
+    if (names.length === 0) return;
+    const removeSet = new Set(names);
+    setSelected((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const n of prev) {
+        if (removeSet.has(n)) {
+          changed = true;
+        } else {
+          next.add(n);
+        }
+      }
+      if (!changed) return prev;
+      if (anchor.current && removeSet.has(anchor.current)) {
+        anchor.current = null;
+      }
+      return next;
+    });
   }, []);
 
   const clearSelection = useCallback(() => {
@@ -356,7 +396,14 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
 
   const beginDrag = useCallback(
     (e: DragEvent, items: FileInfo[]) => {
-      dragging.current = { mode: "move", from: path, items };
+      const payload: PendingTransfer = { mode: "move", from: path, items };
+      dragging.current = payload;
+      // 推迟一帧再更新 React 状态，避免 dragstart 期间同步重渲染导致部分浏览器中断拖拽
+      requestAnimationFrame(() => {
+        if (dragging.current === payload) {
+          setDraggingTransfer(payload);
+        }
+      });
       e.dataTransfer.effectAllowed = "copyMove";
       // Firefox 需要 setData 才会开始拖拽
       e.dataTransfer.setData(
@@ -378,6 +425,14 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
 
   const endDrag = useCallback(() => {
     dragging.current = null;
+    setDraggingTransfer(null);
+  }, []);
+
+  const consumeDrag = useCallback(() => {
+    const drag = dragging.current;
+    dragging.current = null;
+    setDraggingTransfer(null);
+    return drag;
   }, []);
 
   const canDropOn = useCallback((targetDir: string) => {
@@ -390,6 +445,7 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
     (e: DragEvent, targetDir: string) => {
       const drag = dragging.current;
       dragging.current = null;
+      setDraggingTransfer(null);
       if (!drag) return;
       // 按住 Alt / Option 拖放为复制，否则为移动
       const mode: TransferMode = e.altKey ? "copy" : "move";
@@ -408,6 +464,7 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
       toggleSelect,
       selectRange,
       selectAll,
+      deselect,
       clearSelection,
       pending,
       isTransferring,
@@ -415,8 +472,10 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
       cancelTransfer,
       pasteHere,
       pasteBlockedReason,
+      draggingTransfer,
       beginDrag,
       endDrag,
+      consumeDrag,
       canDropOn,
       dropOn,
     }),
@@ -426,6 +485,7 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
       toggleSelect,
       selectRange,
       selectAll,
+      deselect,
       clearSelection,
       pending,
       isTransferring,
@@ -433,8 +493,10 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
       cancelTransfer,
       pasteHere,
       pasteBlockedReason,
+      draggingTransfer,
       beginDrag,
       endDrag,
+      consumeDrag,
       canDropOn,
       dropOn,
     ],
@@ -545,10 +607,16 @@ function ConflictDialog({
 export function FileTransferBar({
   items,
   onDelete,
+  hidden = false,
+  embedded = false,
 }: {
   items: FileInfo[];
-  /** 删除选中项：由页面弹出确认框 */
+  /** 删除选中项 */
   onDelete: (items: FileInfo[]) => void;
+  /** 当底部有更高优先级的条（如拖拽垃圾桶、危险删除确认）时暂隐 */
+  hidden?: boolean;
+  /** 嵌入统一底部容器时不再重复 fixed 定位 */
+  embedded?: boolean;
 }) {
   const {
     path,
@@ -565,16 +633,22 @@ export function FileTransferBar({
   } = useFileTransfer();
 
   const selectedItems = items.filter((i) => selected.has(i.name));
-  const show = isSelecting || !!pending;
+  const show = !hidden && (isSelecting || !!pending);
+
+  if (embedded && !show) return null;
 
   return (
     <div
       className={cn(
-        "fixed z-40 bottom-4 left-4 right-20 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-max sm:max-w-[calc(100%-2rem)]",
-        "transition-all duration-200",
-        show
-          ? "opacity-100 translate-y-0"
-          : "opacity-0 translate-y-4 pointer-events-none",
+        embedded
+          ? "w-full sm:w-max max-w-full pointer-events-auto animate-in fade-in slide-in-from-bottom-2 duration-200"
+          : cn(
+              "fixed z-40 bottom-4 left-4 right-20 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-max sm:max-w-[calc(100%-2rem)]",
+              "transition-all duration-200",
+              show
+                ? "opacity-100 translate-y-0"
+                : "opacity-0 translate-y-4 pointer-events-none",
+            ),
       )}
     >
       <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 rounded-xl border bg-background/95 backdrop-blur p-2 pl-3 shadow-xl">

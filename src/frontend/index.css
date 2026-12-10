@@ -165,6 +165,65 @@
   animation: fadeInDelayed 1s ease forwards;
 }
 
+@keyframes deleteCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes rowRestoreFlash {
+  0% {
+    background-color: color-mix(in oklch, var(--primary) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.animate-row-restore {
+  animation: rowRestoreFlash 0.85s ease-out forwards;
+}
+
+@keyframes holdNudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-3px);
+  }
+  45% {
+    transform: translateX(3px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+.animate-hold-nudge {
+  animation: holdNudge 0.32s ease-in-out;
+}
+
+@keyframes trashWiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-7deg);
+  }
+  75% {
+    transform: rotate(7deg);
+  }
+}
+
+.animate-trash-wiggle {
+  animation: trashWiggle 0.45s ease-in-out;
+}
+
 .prose {
   --tw-prose-body: var(--color-foreground);
   --tw-prose-headings: var(--color-foreground);

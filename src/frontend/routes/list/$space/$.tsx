@@ -52,15 +52,21 @@ import {
   Trash2,
   UploadIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { toast } from "sonner";
 import { FetchingDrawer } from "./components/fetching-drawer";
+import {
+  FileBottomDock,
+  FileDeleteProvider,
+  type ItemDeleteState,
+  isNonEmptyFolder,
+  useFileDelete,
+} from "./components/file-delete";
 import { FileDropZone } from "./components/file-drop-zone";
 import { FileIcon } from "./components/file-icon";
 import { FileListEmpty } from "./components/file-list-empty";
 import {
-  FileTransferBar,
   FileTransferProvider,
   useDropTarget,
   useFileTransfer,
@@ -91,7 +97,9 @@ function RouteComponent() {
   return (
     <TaskProvider>
       <FileTransferProvider>
-        <FilePage />
+        <FileDeleteProvider>
+          <FilePage />
+        </FileDeleteProvider>
       </FileTransferProvider>
     </TaskProvider>
   );
@@ -107,16 +115,15 @@ function FilePage() {
   const { data: listData } = useFileList({ path });
   const files = listData?.files ?? [];
   const transfer = useFileTransfer();
+  const fileDelete = useFileDelete();
+  const visibleFiles = files.filter(
+    (f) => !fileDelete.isItemHidden(path, f.name),
+  );
 
-  /** 只有一项时用原来的单项确认框（非空文件夹需输入名称），多项时用批量删除框 */
   const handleDelete = (items: FileInfo[]) => {
-    if (items.length === 1) {
-      setOpen({ type: "delete", file: items[0] });
-    } else if (items.length > 1) {
-      setOpen({ type: "delete-batch", file: null, files: items });
-    }
+    fileDelete.requestDelete(items);
   };
-  useTransferHotkeys(files, handleDelete);
+  useTransferHotkeys(visibleFiles, handleDelete);
 
   const { mutate: cloneFileMutation } = useMutation({
     mutationFn: cloneFile,
@@ -157,8 +164,8 @@ function FilePage() {
         }
         onRefresh={handleRefresh}
         onSelectAll={
-          files.length > 0
-            ? () => transfer.selectAll(files.map((f) => f.name))
+          visibleFiles.length > 0
+            ? () => transfer.selectAll(visibleFiles.map((f) => f.name))
             : undefined
         }
       >
@@ -192,17 +199,13 @@ function FilePage() {
           </FileDropZone>
         </SidebarInset>
       </ListContextMenu>
-      <FileTransferBar items={files} onDelete={handleDelete} />
+      <FileBottomDock items={visibleFiles} />
       <ListDialog
         path={path}
         open={open}
         onCancel={() => setOpen(null)}
         onEdit={(file) => setOpen({ type: "edit", file })}
         onFinish={() => {
-          // 删掉的项目可能还在选择里，删除后清空选择
-          if (open?.type === "delete" || open?.type === "delete-batch") {
-            transfer.clearSelection();
-          }
           setOpen(null);
           queryClient.invalidateQueries({
             queryKey: [QUERY_KEY, path],
@@ -216,12 +219,13 @@ function FilePage() {
   );
 }
 
-/** 多选、移动/复制与删除的快捷键 */
+/** 多选、移动/复制与删除（含撤销）的快捷键 */
 function useTransferHotkeys(
   files: FileInfo[],
   onDelete: (items: FileInfo[]) => void,
 ) {
   const transfer = useFileTransfer();
+  const fileDelete = useFileDelete();
   // 有弹窗（预览、编辑、冲突确认等）打开时不处理列表快捷键
   const blocked = () => !!document.querySelector('[role="dialog"]');
   const selectedItems = () =>
@@ -234,10 +238,16 @@ function useTransferHotkeys(
   });
   useHotkeys("escape", () => {
     if (blocked()) return;
-    if (transfer.isSelecting) transfer.clearSelection();
+    if (fileDelete.confirming) fileDelete.cancelConfirming();
+    else if (transfer.isSelecting) transfer.clearSelection();
     else if (transfer.pending && !transfer.isTransferring) {
       transfer.cancelTransfer();
     }
+  });
+  useHotkeys("mod+z", (e) => {
+    if (blocked() || fileDelete.undoBatches.length === 0) return;
+    e.preventDefault();
+    fileDelete.undoLatest();
   });
   const cutOrCopy = (e: KeyboardEvent, mode: "move" | "copy") => {
     // 页面上选中了文字时保留浏览器原本的复制行为
@@ -253,7 +263,7 @@ function useTransferHotkeys(
     e.preventDefault();
     transfer.pasteHere();
   });
-  // Delete，或 macOS 访达习惯的 ⌘⌫：删除选中项（仍会弹出确认框）
+  // Delete，或 macOS 访达习惯的 ⌘⌫：普通文件直接退场并可撤销，含非空文件夹进入底部长按确认
   useHotkeys(["delete", "mod+backspace"], (e) => {
     if (blocked() || !transfer.isSelecting) return;
     e.preventDefault();
@@ -438,7 +448,25 @@ function FileList({
   const { data, isLoading, error, isPlaceholderData } = useFileList({ path });
   const { selected, isSelecting, toggleSelect, selectRange } =
     useFileTransfer();
-  const orderedNames = data?.files.map((f) => f.name) ?? [];
+  const fileDelete = useFileDelete();
+  const allRawFiles = data?.files ?? [];
+  const visibleFiles = allRawFiles.filter(
+    (f) => !fileDelete.isItemHidden(path, f.name),
+  );
+  const orderedNames = visibleFiles.map((f) => f.name);
+  const lastVisibleName = visibleFiles.at(-1)?.name;
+
+  // 全部条目被暂删时等退场动画播完再淡入空态；撤销时立刻切回列表展开动效
+  const allHidden = allRawFiles.length > 0 && visibleFiles.length === 0;
+  const [showEmptyAfterExit, setShowEmptyAfterExit] = useState(false);
+  useEffect(() => {
+    if (!allHidden) {
+      setShowEmptyAfterExit(false);
+      return;
+    }
+    const tid = window.setTimeout(() => setShowEmptyAfterExit(true), 320);
+    return () => window.clearTimeout(tid);
+  }, [allHidden]);
 
   const handleExtract = async (file: FileInfo) => {
     const extractPromise = extractFile({ path, name: file.name });
@@ -526,22 +554,30 @@ function FileList({
     return <FileListEmpty />;
   }
 
-  const readmeFile = data?.files.find(
+  const readmeFile = visibleFiles.find(
     (file) => file.name.toUpperCase() === "README.md".toUpperCase(),
   );
 
   return (
     <>
       {isPlaceholderData && <FetchingDrawer />}
-      <ul data-testid="file-list" className="divide-y divide-border border">
-        {data?.files.map((file) => (
+      <ul
+        data-testid="file-list"
+        className={cn(
+          "border rounded-md overflow-hidden transition-[border-color] duration-200",
+          allHidden && "border-transparent",
+        )}
+      >
+        {allRawFiles.map((file) => (
           <FileListItem
             path={path}
             key={file.name}
             file={file}
-            allFiles={data?.files ?? []}
+            allFiles={visibleFiles}
             selected={selected.has(file.name)}
             isSelecting={isSelecting}
+            isLastVisible={file.name === lastVisibleName}
+            deleteState={fileDelete.getItemDeleteState(path, file.name)}
             onClick={handleClick}
             onToggleSelect={(e) =>
               e.shiftKey
@@ -558,6 +594,11 @@ function FileList({
           />
         ))}
       </ul>
+      {showEmptyAfterExit && (
+        <div className="animate-in fade-in duration-300">
+          <FileListEmpty />
+        </div>
+      )}
       {readmeFile && (
         <ReadmePreview
           file={readmeFile}
@@ -575,6 +616,8 @@ interface FileListItemProps {
   allFiles: FileInfo[];
   selected: boolean;
   isSelecting: boolean;
+  isLastVisible: boolean;
+  deleteState: ItemDeleteState;
   onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onClick: (file: FileInfo, e: React.MouseEvent) => void;
@@ -592,6 +635,8 @@ function FileListItem({
   allFiles,
   selected,
   isSelecting,
+  isLastVisible,
+  deleteState,
   onClick,
   onToggleSelect,
   onDelete,
@@ -607,6 +652,7 @@ function FileListItem({
   const isMobile = useIsMobile();
   const transfer = useFileTransfer();
   const { isOver, dropProps } = useDropTarget(urlJoin(path, file.name));
+  const { isHidden, exitDelayMs, isConfirming, isRestoring } = deleteState;
 
   // 对已选中的条目操作时作用于全部选中项，否则只作用于当前条目
   const targetItems = () =>
@@ -666,6 +712,7 @@ function FileListItem({
     {
       label: "删除",
       icon: <Trash2 className="mr-2 h-4 w-4" />,
+      variant: "destructive",
       onClick: () => onDelete(targetItems()),
     },
   ];
@@ -714,90 +761,126 @@ function FileListItem({
       ];
 
   return (
-    <MenuList
-      type="context"
-      key={file.name}
-      items={items}
-      onClick={(e) => onClick(file, e)}
-    >
+    <MenuList type="context" items={items} onClick={(e) => onClick(file, e)}>
       <li
-        draggable={!isMobile}
+        aria-hidden={isHidden || undefined}
+        draggable={!isMobile && !isHidden}
         onDragStart={(e) => transfer.beginDrag(e, targetItems())}
         onDragEnd={transfer.endDrag}
         {...(isFolder ? dropProps : {})}
+        style={{
+          transitionDelay: isHidden ? `${exitDelayMs}ms` : "0ms",
+        }}
         className={cn(
-          "flex items-center justify-between p-3 hover:bg-muted/50 data-[state=open]:bg-muted/50 has-data-[[state=open]]:bg-muted/50 cursor-pointer group mt-0",
-          selected && "bg-primary/5 hover:bg-primary/10",
-          isOver && "bg-primary/10 outline-2 -outline-offset-2 outline-primary",
+          "group grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+          isHidden
+            ? "grid-rows-[0fr] opacity-0 pointer-events-none"
+            : "grid-rows-[1fr] opacity-100",
         )}
       >
-        <div className="flex items-center space-x-3 flex-1 min-w-0">
-          {/* 图标兼作勾选框：悬停或多选时显示勾选框 */}
-          <button
-            type="button"
-            aria-pressed={selected}
-            aria-label={`选择 ${file.name}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleSelect(e);
+        <div className="overflow-hidden min-h-0">
+          <div
+            style={{
+              transitionDelay: isHidden ? `${exitDelayMs}ms` : "0ms",
             }}
-            className="relative w-8 h-8 shrink-0 flex items-center justify-center rounded bg-muted group-hover:bg-muted/80 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "flex items-center justify-between p-3 border-b border-border hover:bg-muted/50 group-data-[state=open]:bg-muted/50 has-data-[[state=open]]:bg-muted/50 cursor-pointer mt-0",
+              "transition-[transform,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+              isLastVisible && "border-b-0",
+              selected && !isConfirming && "bg-primary/5 hover:bg-primary/10",
+              isConfirming &&
+                "bg-destructive/[0.06] hover:bg-destructive/[0.10] shadow-[inset_3px_0_0_var(--destructive)]",
+              isHidden && "-translate-x-4 scale-[0.985] bg-destructive/10",
+              isRestoring && "animate-row-restore",
+              isOver &&
+                "bg-primary/10 outline-2 -outline-offset-2 outline-primary",
+            )}
           >
-            <span
-              className={cn(
-                "flex",
-                selected || isSelecting ? "hidden" : "md:group-hover:hidden",
-              )}
-            >
-              <FileIcon fileInfo={file} />
-            </span>
-            <span
-              className={cn(
-                "absolute inset-0 items-center justify-center",
-                selected || isSelecting ? "flex" : "hidden md:group-hover:flex",
-              )}
-            >
-              <span
-                className={cn(
-                  "size-[18px] rounded border flex items-center justify-center transition-colors",
-                  selected
-                    ? "bg-primary border-primary text-primary-foreground"
-                    : "border-muted-foreground/50 bg-background",
-                )}
+            <div className="flex items-center space-x-3 flex-1 min-w-0">
+              {/* 图标兼作勾选框：仅悬停图标或多选时显示勾选框 */}
+              <button
+                type="button"
+                aria-pressed={selected}
+                aria-label={`选择 ${file.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleSelect(e);
+                }}
+                className="group/icon relative w-8 h-8 shrink-0 flex items-center justify-center rounded bg-muted hover:bg-muted/80 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {selected && <Check className="size-3.5" strokeWidth={3} />}
-              </span>
-            </span>
-          </button>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium min-w-0 truncate flex-1">
-              {file.name}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {file.fileType === "folder"
-                ? `${file.items || 0} 项目`
-                : file.size
-                  ? formatFileSize(file.size)
-                  : "未知大小"}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center space-x-4">
-          <div className="text-xs text-muted-foreground">
-            <TimeDisplay timeString={file.modified} />
-          </div>
-          <div className="flex items-center opacity-100 md:opacity-0 md:group-hover:opacity-100 [&:has([data-state=open])]:opacity-100 transition-opacity">
-            <MenuList type="dropdown" items={items}>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 p-0"
-                onClick={(e) => e.stopPropagation()}
-                data-testid={`file-more-actions-button-${file.name}`}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </Button>
-            </MenuList>
+                <span
+                  className={cn(
+                    "flex transition-[opacity,transform] duration-150 ease-out",
+                    selected || isSelecting
+                      ? "opacity-0 scale-75 pointer-events-none"
+                      : "opacity-100 scale-100 group-hover/icon:opacity-0 group-hover/icon:scale-75 group-focus-visible/icon:opacity-0 group-focus-visible/icon:scale-75",
+                  )}
+                >
+                  <FileIcon fileInfo={file} />
+                </span>
+                <span
+                  className={cn(
+                    "absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-150 ease-out",
+                    selected || isSelecting
+                      ? "opacity-100 scale-100"
+                      : "opacity-0 scale-75 pointer-events-none group-hover/icon:opacity-100 group-hover/icon:scale-100 group-focus-visible/icon:opacity-100 group-focus-visible/icon:scale-100",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "size-[18px] rounded border flex items-center justify-center transition-colors",
+                      selected
+                        ? "bg-primary border-primary text-primary-foreground"
+                        : "border-muted-foreground/50 group-hover/icon:border-primary/70 bg-background",
+                    )}
+                  >
+                    {selected && <Check className="size-3.5" strokeWidth={3} />}
+                  </span>
+                </span>
+              </button>
+              <div className="flex-1 min-w-0">
+                <p
+                  className={cn(
+                    "text-sm font-medium min-w-0 truncate flex-1",
+                    isConfirming && "text-destructive",
+                  )}
+                >
+                  {file.name}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {file.fileType === "folder"
+                    ? `${file.items || 0} 项目`
+                    : file.size
+                      ? formatFileSize(file.size)
+                      : "未知大小"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center space-x-3 sm:space-x-4">
+              {isConfirming && (
+                <span className="rounded-full bg-destructive/12 text-destructive px-2 py-0.5 text-[11px] font-medium shrink-0 animate-in fade-in zoom-in-95 duration-150">
+                  {isNonEmptyFolder(file)
+                    ? `含 ${file.items} 项 · 待删除`
+                    : "待删除"}
+                </span>
+              )}
+              <div className="text-xs text-muted-foreground">
+                <TimeDisplay timeString={file.modified} />
+              </div>
+              <div className="flex items-center opacity-100 md:opacity-0 md:group-hover:opacity-100 [&:has([data-state=open])]:opacity-100 transition-opacity">
+                <MenuList type="dropdown" items={items}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 p-0"
+                    onClick={(e) => e.stopPropagation()}
+                    data-testid={`file-more-actions-button-${file.name}`}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
+                </MenuList>
+              </div>
+            </div>
           </div>
         </div>
       </li>
