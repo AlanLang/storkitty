@@ -17,6 +17,7 @@ export const loginResponseSchema = z.object({
       id: z.number(),
       name: z.string(),
       path: z.string(),
+      icon: z.string().default(""),
     }),
   ),
   user: z.object({

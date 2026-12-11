@@ -19,7 +19,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Toggle } from "@/components/ui/toggle";
 import { useApp } from "@/hooks/use-app";
 import { QUERY_KEY, useFileList } from "@/hooks/use-file-list";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -33,7 +32,6 @@ import {
   Archive,
   ChevronRight,
   KeyRound,
-  Circle,
   CloudDownload,
   Copy,
   FileArchive,
@@ -328,14 +326,6 @@ function FileToolbar(props: FileToolbarProps) {
         </div>
       </div>
       <div className="flex items-center gap-2">
-        <Toggle
-          aria-label="Toggle bookmark"
-          size="sm"
-          variant="outline"
-          className="data-[state=on]:bg-transparent data-[state=on]:*:[svg]:fill-primary data-[state=on]:*:[svg]:stroke-primary"
-        >
-          <Circle />
-        </Toggle>
         <ButtonGroup>
           <Button variant="outline" onClick={props.onOpenFileUpload}>
             <UploadIcon />

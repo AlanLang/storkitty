@@ -54,7 +54,6 @@ export function ListContextMenu({
         )}
         <ContextMenuItem inset onClick={props.onUpload}>
           上传文件
-          <ContextMenuShortcut>⌘u</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuItem inset onClick={props.onCopyUploadCommand}>
           复制上传命令
@@ -62,14 +61,12 @@ export function ListContextMenu({
         <ContextMenuSeparator />
         <ContextMenuItem inset onClick={props.onCreateFolder}>
           新建文件夹
-          <ContextMenuShortcut>⌘m</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSub>
           <ContextMenuSubTrigger inset>新建</ContextMenuSubTrigger>
           <ContextMenuSubContent className="w-44">
             <ContextMenuItem onClick={() => props.onCreateFile("新文件.txt")}>
               文本(.txt)
-              <ContextMenuShortcut>⌘n</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuItem onClick={() => props.onCreateFile("新文件.md")}>
               Markdown(.md)
@@ -92,7 +89,6 @@ export function ListContextMenu({
         <ContextMenuSeparator />
         <ContextMenuItem inset onClick={props.onRemoteDownload}>
           离线下载
-          <ContextMenuShortcut>⌘d</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuCheckboxItem

@@ -43,7 +43,6 @@ export function FileRenameDialog({
       const lastDotIndex = fileName.lastIndexOf(".");
       // 如果有后缀且不是以点开头的隐藏文件（如 .gitignore）
       if (lastDotIndex > 0) {
-        console.log(0, lastDotIndex);
         input.setSelectionRange(0, lastDotIndex);
       } else {
         // 没有后缀或是隐藏文件，全选

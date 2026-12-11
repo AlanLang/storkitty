@@ -100,7 +100,10 @@ function LoginForm() {
           avatar: data.user.avatar,
           email: data.user.email,
         },
-        storages: data.storages,
+        storages: data.storages.map((storage) => ({
+          ...storage,
+          icon: storage.icon ?? "",
+        })),
         loggedIn: true,
       });
       token.set(data.token);
@@ -133,7 +136,10 @@ function LoginForm() {
           avatar: data.user.avatar,
           email: data.user.email,
         },
-        storages: data.storages,
+        storages: data.storages.map((storage) => ({
+          ...storage,
+          icon: storage.icon ?? "",
+        })),
         loggedIn: true,
       });
       token.set(data.token);

@@ -24,6 +24,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { toast } from "sonner";
 import { DIALOG_CONTENT_CLASSNAME } from "../constant";
+import { writeTextIntoClipboard } from "../../utils/writeTextIntoClipboard";
 import type { FileEditDialogProps } from "./type";
 
 const Editor = lazy(() => import("@monaco-editor/react"));
@@ -71,6 +72,17 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
 
   const handleSave = () => {
     saveContent(editorRef.current?.getValue() || "");
+  };
+
+  const handleCopy = async () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    try {
+      await writeTextIntoClipboard(editor.getValue());
+      toast.success("内容已复制到剪贴板");
+    } catch {
+      toast.error("复制失败");
+    }
   };
 
   const handleFormat = () => {
@@ -127,6 +139,8 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              aria-label="复制编辑器内容"
+              onClick={handleCopy}
             >
               <Copy />
             </Button>
