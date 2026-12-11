@@ -1,19 +1,24 @@
 import { token } from "@/lib/token";
 import ky from "ky";
 
+const requestTokenRevisions = new WeakMap<object, number>();
+
 export const http = ky.create({
   prefixUrl: "/api",
   hooks: {
     beforeRequest: [
-      (request) => {
+      (request, options) => {
         const tokenStr = token.get();
+        requestTokenRevisions.set(options, token.revision());
         if (tokenStr) {
           request.headers.set("Authorization", `Bearer ${tokenStr}`);
+        } else {
+          request.headers.delete("Authorization");
         }
       },
     ],
     afterResponse: [
-      (request, _options, response) => {
+      (request, options, response) => {
         if (response.status !== 401) return;
         const pathname = new URL(request.url).pathname;
         if (
@@ -25,6 +30,7 @@ export const http = ky.create({
         const tokenStr = token.get();
         if (
           !tokenStr ||
+          requestTokenRevisions.get(options) !== token.revision() ||
           request.headers.get("Authorization") !== `Bearer ${tokenStr}`
         ) {
           return;
