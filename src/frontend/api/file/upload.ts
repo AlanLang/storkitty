@@ -1,15 +1,14 @@
 import { http } from "@/api/http";
-import type { Progress } from "@/hooks/use-file-upload";
+import type { PreparedUpload, Progress } from "@/hooks/use-file-upload";
 import { token } from "@/lib/token";
 import { v4 as uuid } from "uuid";
 
 const CHUNK_SIZE = 3 * 1024 * 1024;
 const MAX_ACTIVE_FILES = 3;
 
-interface FileTask {
+interface FileTask extends PreparedUpload {
   id: string;
   path: string;
-  file: File;
   controller: AbortController;
   onProgress: (progress: Progress) => void;
   onError: (error: unknown) => void;
@@ -22,14 +21,14 @@ export class FileUploader {
   addFile(
     id: string,
     path: string,
-    file: File,
+    upload: PreparedUpload,
     onProgress: FileTask["onProgress"],
     onError: FileTask["onError"],
   ) {
     this.pending.push({
       id,
       path,
-      file,
+      ...upload,
       controller: new AbortController(),
       onProgress,
       onError,
@@ -104,6 +103,10 @@ function uploadChunk(
     const tokenStr = token.get();
     if (tokenStr) xhr.setRequestHeader("Authorization", `Bearer ${tokenStr}`);
     xhr.setRequestHeader("X-Upload-Id", uploadId);
+    xhr.setRequestHeader(
+      "X-Upload-Conflict",
+      task.replace ? "replace" : "fail",
+    );
     xhr.setRequestHeader("X-Chunk-Index", String(chunk));
     xhr.setRequestHeader("X-Total-Chunks", String(totalChunks));
     xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));

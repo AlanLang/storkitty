@@ -124,7 +124,20 @@ pub async fn upload_file(
     final_file.flush().await?;
     drop(final_file);
     if upload_id.is_some() {
-      fs::rename(&output_path, &save_file_path).await?;
+      if !headers
+        .get("X-Upload-Conflict")
+        .is_some_and(|mode| mode == "replace")
+      {
+        match fs::hard_link(&output_path, &save_file_path).await {
+          Ok(()) => (),
+          Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            return Ok((StatusCode::CONFLICT, "同名项目已存在，请重试").into_response());
+          }
+          Err(error) => return Err(error.into()),
+        }
+      } else {
+        fs::rename(&output_path, &save_file_path).await?;
+      }
     }
 
     // Cleanup

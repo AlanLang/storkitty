@@ -1,13 +1,18 @@
 import { type InputHTMLAttributes, useRef, useState } from "react";
 import { v4 as uuid } from "uuid";
 
+export interface PreparedUpload {
+  file: File;
+  replace: boolean;
+}
+
 interface UseFileUploadOptions {
   path: string;
-  prepare: (path: string, files: File[]) => Promise<File[]>;
+  prepare: (path: string, files: File[]) => Promise<PreparedUpload[]>;
   uploadFunc: (
     id: string,
     path: string,
-    file: File,
+    upload: PreparedUpload,
     onProgress: (p: Progress) => void,
     onError: (error: unknown) => void,
   ) => void;
@@ -19,10 +24,9 @@ export interface Progress {
   transferredBytes: number;
 }
 
-interface UploadFileTask {
+interface UploadFileTask extends PreparedUpload {
   id: string;
   path: string;
-  file: File;
   status: "completed" | "failed" | "in_progress";
   percent: number;
   uploaded: number;
@@ -44,7 +48,7 @@ export function useFileUpload(options: UseFileUploadOptions) {
     options.uploadFunc(
       task.id,
       task.path,
-      task.file,
+      task,
       (progress) =>
         updateTask(task.id, {
           status: progress.percent === 1 ? "completed" : "in_progress",
@@ -71,9 +75,9 @@ export function useFileUpload(options: UseFileUploadOptions) {
     const path = options.path;
     const approved = await prepare(path, files);
     const newTasks = approved.map(
-      (file): UploadFileTask => ({
+      (upload): UploadFileTask => ({
         id: uuid(),
-        file,
+        ...upload,
         path,
         status: "in_progress",
         percent: 0,
@@ -89,8 +93,15 @@ export function useFileUpload(options: UseFileUploadOptions) {
     if (task.status !== "failed") return;
     const approved = await prepare(task.path, [task.file]);
     if (approved.length === 0) return;
-    updateTask(task.id, { status: "in_progress", percent: 0, uploaded: 0 });
-    runTask(task);
+    const restarted = {
+      ...task,
+      ...approved[0],
+      status: "in_progress" as const,
+      percent: 0,
+      uploaded: 0,
+    };
+    updateTask(task.id, restarted);
+    runTask(restarted);
   };
 
   const removeTask = (task: UploadFileTask) => {
