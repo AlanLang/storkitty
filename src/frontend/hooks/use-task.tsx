@@ -1,4 +1,12 @@
-import type { FileType } from "@/api/file/list";
+import { FileType, listFiles } from "@/api/file/list";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -18,6 +26,7 @@ import {
   Minimize2,
   PackageOpen,
   Plus,
+  RotateCcw,
   Trash2,
   XIcon,
 } from "lucide-react";
@@ -35,6 +44,7 @@ import { urlJoin } from "@/lib/urlJoin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { usePrevious } from "node_modules/@tanstack/react-router/dist/esm/utils";
+import { toast } from "sonner";
 import { useFileUpload } from "./use-file-upload";
 import { useIsMobile } from "./use-mobile";
 import { useWindowSize } from "./use-window-size";
@@ -56,6 +66,17 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
   const { width: windowWidth, height: windowHeight } = useWindowSize();
   const [uploader] = useState<FileUploader>(() => new FileUploader());
   const queryClient = useQueryClient();
+  const [conflict, setConflict] = useState<{
+    path: string;
+    names: string[];
+    folders: string[];
+    resolve: (choice: "skip" | "replace" | "cancel") => void;
+  } | null>(null);
+
+  const resolveConflict = (choice: "skip" | "replace" | "cancel") => {
+    conflict?.resolve(choice);
+    setConflict(null);
+  };
 
   const {
     openFileDialog,
@@ -63,26 +84,74 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     uploadFiles,
     cleanTasks,
     removeTask,
+    retryTask,
+    checking,
     tasks: uploadTasks,
   } = useFileUpload({
-    uploadFunc: (file, onProgress, onError) => {
+    path,
+    prepare: async (target, files) => {
+      try {
+        const { files: existing } = await listFiles(target);
+        const folderNames = new Set(
+          existing
+            .filter((file) => file.fileType === FileType.Folder)
+            .map((file) => file.name),
+        );
+        const occupied = new Set(existing.map((file) => file.name));
+        for (const task of uploadTasks) {
+          if (task.path === target && task.status === "in_progress")
+            occupied.add(task.file.name);
+        }
+        const names = new Set<string>();
+        const conflicts = new Set<string>();
+        const folders = new Set<string>();
+        for (const file of files) {
+          if (folderNames.has(file.name)) folders.add(file.name);
+          else if (occupied.has(file.name) || names.has(file.name))
+            conflicts.add(file.name);
+          names.add(file.name);
+        }
+        if (!conflicts.size && !folders.size) return files;
+        const choice = await new Promise<"skip" | "replace" | "cancel">(
+          (resolve) =>
+            setConflict({
+              path: target,
+              names: [...conflicts],
+              folders: [...folders],
+              resolve,
+            }),
+        );
+        if (choice === "cancel") return [];
+        const allowed = files.filter(
+          (file) =>
+            !folders.has(file.name) &&
+            (choice === "replace" || !conflicts.has(file.name)),
+        );
+        // With replacement, the last file with a given name wins inside one batch.
+        return [...new Map(allowed.map((file) => [file.name, file])).values()];
+      } catch {
+        toast.error("无法检查目标目录，请重试");
+        return [];
+      }
+    },
+    uploadFunc: (id, target, file, onProgress, onError) => {
       uploader.addFile(
-        path,
+        id,
+        target,
         file,
         (progress) => {
           onProgress(progress);
-          console.log("progress", progress.percent);
           if (progress.percent === 1) {
             queryClient.invalidateQueries({
-              queryKey: [QUERY_KEY, path],
+              queryKey: [QUERY_KEY, target],
             });
           }
         },
         onError,
       );
     },
-    abortFunc: (file) => {
-      uploader.abortFile(file);
+    abortFunc: (id) => {
+      uploader.abortFile(id);
     },
   });
 
@@ -167,18 +236,27 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     setOpen(open);
     setMini(false);
   };
+  const closeDrawer = () => {
+    if (inProgressCount > 0) {
+      setOpen("upload-file");
+      setMini(true);
+    } else {
+      handleSetOpen(null);
+    }
+  };
+
   return (
     <DrawerContext.Provider value={{ open, setOpen: handleSetOpen }}>
       <FileUploadContext.Provider
         value={{
           openFileDialog: () => {
             openFileDialog();
-            setOpen("upload-file");
+            handleSetOpen("upload-file");
           },
           uploadFiles: (files: File[]) => {
             if (files.length === 0) return;
-            uploadFiles(files);
-            setOpen("upload-file");
+            void uploadFiles(files);
+            handleSetOpen("upload-file");
           },
         }}
       >
@@ -187,13 +265,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         <animated.div
           style={overlaySpring}
           className="fixed inset-0 bg-black/10 backdrop-blur-xs z-40"
-          onClick={() => {
-            if (task.uploads.length === 0) {
-              setOpen(null);
-            } else {
-              setMini(true);
-            }
-          }}
+          onClick={closeDrawer}
         />
 
         {/* Fixed Container */}
@@ -217,7 +289,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8 rounded-full hover:bg-background/80"
-                    onClick={() => setOpen(null)}
+                    onClick={closeDrawer}
                   >
                     <XIcon className="size-4" />
                   </Button>
@@ -303,9 +375,9 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
               <ScrollArea className="flex-1">
                 {open === "upload-file" &&
-                  task.uploads.map((upload, index) => (
+                  task.uploads.map((upload) => (
                     <div
-                      key={`${upload.file.name}-${index}`}
+                      key={upload.id}
                       className="flex items-center justify-between p-3 hover:bg-muted/50 group border-b border-border/50 last:border-0 relative"
                     >
                       {upload.status === "in_progress" && (
@@ -348,11 +420,24 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                           </div>
                         </div>
                       </div>
+                      {upload.status === "failed" && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label="重试上传"
+                          disabled={checking}
+                          onClick={() => void retryTask(upload)}
+                        >
+                          <RotateCcw className="size-4" />
+                        </Button>
+                      )}
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-                        onClick={() => removeTask(upload.file)}
+                        aria-label="移除上传任务"
+                        disabled={checking}
+                        onClick={() => removeTask(upload)}
                       >
                         <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
                       </Button>
@@ -457,6 +542,44 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
           </animated.div>
         </div>
       </FileUploadContext.Provider>
+      <Dialog
+        open={!!conflict}
+        onOpenChange={(open) => {
+          if (!open) resolveConflict("cancel");
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>上传遇到同名项目</DialogTitle>
+            <DialogDescription>{conflict?.path}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-52 overflow-auto text-sm">
+            {conflict?.names.map((name) => (
+              <li key={name} className="break-all">
+                {name}
+              </li>
+            ))}
+            {conflict?.folders.map((name) => (
+              <li key={name} className="break-all">
+                {name}（同名文件夹，将跳过）
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => resolveConflict("cancel")}>
+              取消
+            </Button>
+            <Button variant="outline" onClick={() => resolveConflict("skip")}>
+              跳过同名项
+            </Button>
+            {!!conflict?.names.length && (
+              <Button onClick={() => resolveConflict("replace")}>
+                替换同名文件
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <input
         {...getInputProps()}
         className="sr-only"

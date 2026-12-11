@@ -1,20 +1,17 @@
-import {
-  type ChangeEvent,
-  type InputHTMLAttributes,
-  useCallback,
-  useRef,
-  useState,
-} from "react";
+import { type InputHTMLAttributes, useRef, useState } from "react";
+import { v4 as uuid } from "uuid";
 
 interface UseFileUploadOptions {
-  accept?: string;
-  multiple?: boolean;
+  path: string;
+  prepare: (path: string, files: File[]) => Promise<File[]>;
   uploadFunc: (
+    id: string,
+    path: string,
     file: File,
     onProgress: (p: Progress) => void,
     onError: (error: unknown) => void,
   ) => void;
-  abortFunc: (file: File) => void;
+  abortFunc: (id: string) => void;
 }
 
 export interface Progress {
@@ -22,140 +19,110 @@ export interface Progress {
   transferredBytes: number;
 }
 
-export type UploadFileTask =
-  | {
-      file: File;
-      status: "completed" | "failed" | "paused";
-      createdAt: number;
-    }
-  | {
-      file: File;
-      status: "in_progress";
-      percent: number;
-      uploaded: number;
-      createdAt: number;
-    };
+interface UploadFileTask {
+  id: string;
+  path: string;
+  file: File;
+  status: "completed" | "failed" | "in_progress";
+  percent: number;
+  uploaded: number;
+}
 
 export function useFileUpload(options: UseFileUploadOptions) {
-  const { accept = "*", multiple = true } = options;
   const [tasks, setTasks] = useState<UploadFileTask[]>([]);
-
-  const addTask = useCallback((file: File) => {
-    setTasks((prev) => [
-      ...prev,
-      {
-        file,
-        status: "in_progress",
-        speed: 0,
-        uploaded: 0,
-        percent: 0,
-        createdAt: Date.now(),
-      },
-    ]);
-  }, []);
-
-  const failTask = useCallback((file: File) => {
-    setTasks((prev) =>
-      prev.map((t) =>
-        t.file.name === file.name ? { ...t, status: "failed", file } : t,
-      ),
-    );
-  }, []);
-
-  const updateTask = useCallback((file: File, p: Progress) => {
-    const update = (task: UploadFileTask, p: Progress): UploadFileTask => {
-      if (p.percent === 1) {
-        return {
-          ...task,
-          status: "completed",
-        };
-      }
-      return {
-        ...task,
-        ...p,
-        status: "in_progress",
-        percent: p.percent,
-        uploaded: p.transferredBytes,
-      };
-    };
-
-    setTasks((prev) =>
-      prev.map((t) => (t.file.name === file.name ? update(t, p) : t)),
-    );
-  }, []);
-
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const openFileDialog = useCallback(() => {
-    if (inputRef.current) {
-      inputRef.current.click();
+  const updateTask = (id: string, patch: Partial<UploadFileTask>) => {
+    setTasks((previous) =>
+      previous.map((task) => (task.id === id ? { ...task, ...patch } : task)),
+    );
+  };
+
+  const runTask = (task: UploadFileTask) => {
+    options.uploadFunc(
+      task.id,
+      task.path,
+      task.file,
+      (progress) =>
+        updateTask(task.id, {
+          status: progress.percent === 1 ? "completed" : "in_progress",
+          percent: progress.percent,
+          uploaded: progress.transferredBytes,
+        }),
+      () => updateTask(task.id, { status: "failed" }),
+    );
+  };
+
+  const prepare = async (path: string, files: File[]) => {
+    if (checkingRef.current || files.length === 0) return [];
+    checkingRef.current = true;
+    setChecking(true);
+    try {
+      return await options.prepare(path, files);
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
     }
-  }, []);
+  };
 
-  const uploadFiles = useCallback(
-    (files: File[]) => {
-      files.forEach((file) => {
-        addTask(file);
-        options.uploadFunc(
-          file,
-          (p) => {
-            updateTask(file, p);
-          },
-          () => {
-            failTask(file);
-          },
-        );
-      });
+  const uploadFiles = async (files: File[]) => {
+    const path = options.path;
+    const approved = await prepare(path, files);
+    const newTasks = approved.map(
+      (file): UploadFileTask => ({
+        id: uuid(),
+        file,
+        path,
+        status: "in_progress",
+        percent: 0,
+        uploaded: 0,
+      }),
+    );
+    setTasks((previous) => [...previous, ...newTasks]);
+    for (const task of newTasks) runTask(task);
+    return newTasks.length > 0;
+  };
+
+  const retryTask = async (task: UploadFileTask) => {
+    if (task.status !== "failed") return;
+    const approved = await prepare(task.path, [task.file]);
+    if (approved.length === 0) return;
+    updateTask(task.id, { status: "in_progress", percent: 0, uploaded: 0 });
+    runTask(task);
+  };
+
+  const removeTask = (task: UploadFileTask) => {
+    if (task.status === "in_progress") options.abortFunc(task.id);
+    setTasks((previous) => previous.filter(({ id }) => id !== task.id));
+  };
+
+  const getInputProps = (
+    props: InputHTMLAttributes<HTMLInputElement> = {},
+  ): InputHTMLAttributes<HTMLInputElement> & { ref: typeof inputRef } => ({
+    ...props,
+    type: "file",
+    onChange: (event) => {
+      const files = Array.from(event.target.files ?? []);
+      event.target.value = "";
+      void uploadFiles(files);
     },
-    [options.uploadFunc, addTask, updateTask, failTask],
-  );
-
-  const handleFileChange = useCallback(
-    (e: ChangeEvent<HTMLInputElement>) => {
-      if (e.target.files && e.target.files.length > 0) {
-        uploadFiles(Array.from(e.target.files));
-        e.target.value = "";
-      }
-    },
-    [uploadFiles],
-  );
-
-  const getInputProps = useCallback(
-    (props: InputHTMLAttributes<HTMLInputElement> = {}) => {
-      return {
-        ...props,
-        type: "file" as const,
-        onChange: handleFileChange,
-        accept: accept,
-        multiple: multiple,
-        ref: inputRef,
-      };
-    },
-    [accept, multiple, handleFileChange],
-  );
-
-  const cleanTasks = useCallback(() => {
-    setTasks((prev) => prev.filter((t) => t.status === "in_progress"));
-  }, []);
-
-  const removeTask = useCallback(
-    (file: File) => {
-      const task = tasks.find((t) => t.file.name === file.name);
-      if (!task) return;
-      setTasks((prev) => prev.filter((t) => t.file.name !== file.name));
-      if (task.status === "in_progress") {
-        options.abortFunc(file);
-      }
-    },
-    [options.abortFunc, tasks],
-  );
+    multiple: true,
+    ref: inputRef,
+  });
 
   return {
-    openFileDialog,
+    openFileDialog: () => inputRef.current?.click(),
     getInputProps,
     uploadFiles,
     tasks,
-    cleanTasks,
+    checking,
+    cleanTasks: () =>
+      setTasks((previous) =>
+        previous.filter((task) => task.status === "in_progress"),
+      ),
     removeTask,
+    retryTask,
   };
 }

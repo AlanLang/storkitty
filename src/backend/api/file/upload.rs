@@ -9,9 +9,7 @@ use tokio::{
   io::AsyncWriteExt,
 };
 
-use crate::backend::{
-  error::AppError, extractor::storage::Storage, state::AppState, utils,
-};
+use crate::backend::{error::AppError, extractor::storage::Storage, state::AppState, utils};
 
 #[axum::debug_handler(state = AppState)]
 pub async fn upload_file(
@@ -24,9 +22,10 @@ pub async fn upload_file(
 ) -> Result<impl IntoResponse, AppError> {
   if !local_path.0.exists()
     && let Some(parent) = local_path.0.parent()
-      && !parent.exists() {
-        return Err(AppError::new("Target directory does not exist"));
-      }
+    && !parent.exists()
+  {
+    return Err(AppError::new("Target directory does not exist"));
+  }
 
   let chunk_index: usize = headers
     .get("X-Chunk-Index")
@@ -59,10 +58,15 @@ pub async fn upload_file(
   hasher.update(&body);
   let chunk_hash = hex::encode(hasher.finalize());
 
-  // 1. Prepare temp directory: root/.storkitty/chunks/{filename}
-  let storkitty_dir = root.join(".storkitty");
-  let chunks_root = storkitty_dir.join("chunks");
-  let file_chunks_dir = chunks_root.join(&filename);
+  let upload_id = headers
+    .get("X-Upload-Id")
+    .map(|value| {
+      value
+        .to_str()
+        .map_err(|_| AppError::new("Invalid upload ID"))
+    })
+    .transpose()?;
+  let file_chunks_dir = upload_chunks_dir(&root, &filename, upload_id)?;
 
   if !file_chunks_dir.exists() {
     fs::create_dir_all(&file_chunks_dir).await?;
@@ -87,9 +91,10 @@ pub async fn upload_file(
     // name format: {index}_{hash}
     if let Some((idx_str, _)) = name.split_once('_')
       && let Ok(idx) = idx_str.parse::<usize>()
-        && idx < total_chunks {
-          found_chunks[idx] = Some(entry.path());
-        }
+      && idx < total_chunks
+    {
+      found_chunks[idx] = Some(entry.path());
+    }
   }
 
   if found_chunks.iter().all(|c| c.is_some()) {
@@ -99,16 +104,27 @@ pub async fn upload_file(
       save_file_path.display()
     );
 
+    let output_path = if upload_id.is_some() {
+      file_chunks_dir.join("assembled")
+    } else {
+      save_file_path.clone()
+    };
     let mut final_file = OpenOptions::new()
       .create(true)
       .write(true)
       .truncate(true)
-      .open(&save_file_path)
+      .open(&output_path)
       .await?;
 
     for path in found_chunks.iter().flatten() {
       let chunk_data = fs::read(path).await?;
       final_file.write_all(&chunk_data).await?;
+    }
+
+    final_file.flush().await?;
+    drop(final_file);
+    if upload_id.is_some() {
+      fs::rename(&output_path, &save_file_path).await?;
     }
 
     // Cleanup
@@ -128,6 +144,7 @@ pub async fn upload_file(
 #[serde(rename_all = "camelCase")]
 pub struct AbortFileDto {
   file: String,
+  upload_id: Option<String>,
 }
 
 #[axum::debug_handler(state = AppState)]
@@ -139,12 +156,28 @@ pub async fn abort_file(
   if !utils::validate::validate_upload_filename(&dto.file) {
     return Err(AppError::new("文件名不合法"));
   }
-  let storkitty_dir = root.join(".storkitty");
-  let chunks_root = storkitty_dir.join("chunks");
-  let file_chunks_dir = chunks_root.join(&dto.file);
+  let file_chunks_dir = upload_chunks_dir(&root, &dto.file, dto.upload_id.as_deref())?;
   log::info!("Abort file: {}", file_chunks_dir.display());
   // 等待 3 秒钟
   tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
-  fs::remove_dir_all(&file_chunks_dir).await?;
-  Ok(())
+  match fs::remove_dir_all(&file_chunks_dir).await {
+    Ok(()) => Ok(()),
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+    Err(error) => Err(error.into()),
+  }
+}
+
+fn upload_chunks_dir(
+  root: &std::path::Path,
+  filename: &str,
+  upload_id: Option<&str>,
+) -> Result<std::path::PathBuf, AppError> {
+  let storkitty = root.join(".storkitty");
+  match upload_id {
+    Some(id) => {
+      let id = uuid::Uuid::parse_str(id).map_err(|_| AppError::new("Invalid upload ID"))?;
+      Ok(storkitty.join("web-uploads").join(id.to_string()))
+    }
+    None => Ok(storkitty.join("chunks").join(filename)),
+  }
 }
