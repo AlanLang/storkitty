@@ -24,8 +24,12 @@ interface ListContextMenuProps {
   onSelectAll?: () => void;
   disabled: boolean;
 }
+export function isApplePlatform() {
+  return /Mac|iPhone|iPad/.test(navigator.platform);
+}
+
 export function modifierShortcut(key: string) {
-  return /Mac|iPhone|iPad/.test(navigator.platform) ? `⌘${key}` : `Ctrl+${key}`;
+  return isApplePlatform() ? `⌘${key}` : `Ctrl+${key}`;
 }
 
 export function ListContextMenu({

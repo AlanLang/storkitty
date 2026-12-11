@@ -58,7 +58,7 @@ import {
   UploadIcon,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { toast } from "sonner";
 import { FetchingDrawer } from "./components/fetching-drawer";
@@ -78,6 +78,7 @@ import {
   useFileTransfer,
 } from "./components/file-transfer";
 import {
+  isApplePlatform,
   ListContextMenu,
   modifierShortcut,
 } from "./components/list-context-menu";
@@ -172,8 +173,12 @@ function FilePage() {
       : undefined;
   useTransferHotkeys(selectableFiles, handleDelete);
 
-  const { mutate: cloneFileMutation, isPending: isCloning } = useMutation({
+  const cloning = useRef(false);
+  const { mutate: cloneFileMutation } = useMutation({
     mutationFn: cloneFile,
+    onSettled: () => {
+      cloning.current = false;
+    },
     onError: () => toast.error("创建版本失败"),
     onSuccess: () => {
       toast.success("版本已创建");
@@ -229,7 +234,10 @@ function FilePage() {
               mobile={isMobile}
               onRefresh={handleRefresh}
               onSelectAll={selectAll}
-              onSearchChange={setSearch}
+              onSearchChange={(value) => {
+                transfer.clearSelection();
+                setSearch(value);
+              }}
               onOpenFileUpload={openFileDialog}
               onCopyUploadCommand={handleCopyUploadCommand}
               onManageUploadToken={() => setUploadTokenPath(path)}
@@ -246,6 +254,7 @@ function FilePage() {
           </div>
           <FileDropZone className="flex-1 p-4 flex flex-col gap-4">
             <FileBreadcrumb />
+            {list.isPlaceholderData && <FetchingDrawer />}
             <FileList
               searchTerm={searchTerm}
               list={list}
@@ -256,8 +265,9 @@ function FilePage() {
               onEdit={(file) => setOpen({ type: "edit", file })}
               onPreview={(file) => setOpen({ type: "preview", file })}
               onClone={(file) => {
-                if (!isCloning)
-                  cloneFileMutation({ path, fileName: file.name });
+                if (cloning.current) return;
+                cloning.current = true;
+                cloneFileMutation({ path, fileName: file.name });
               }}
             />
           </FileDropZone>
@@ -504,8 +514,25 @@ function FileBreadcrumb() {
         <Home className="h-4 w-4" />
       </CrumbButton>
 
-      {breadcrumbPaths.length > 1 && (
+      {breadcrumbPaths.length === 2 && (
         <>
+          <ChevronRight className="hidden size-3 shrink-0 text-muted-foreground @sm:block" />
+          <CrumbButton
+            dir={urlJoin(space, breadcrumbPaths[0])}
+            onClick={() => goTo(breadcrumbPaths[0])}
+            className="hidden h-6 min-w-0 max-w-1/3 px-1 text-muted-foreground @sm:inline-flex"
+          >
+            <span className="truncate">{breadcrumbPaths[0]}</span>
+          </CrumbButton>
+        </>
+      )}
+      {breadcrumbPaths.length > 1 && (
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1",
+            breadcrumbPaths.length === 2 && "@sm:hidden",
+          )}
+        >
           <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -533,7 +560,7 @@ function FileBreadcrumb() {
               })}
             </DropdownMenuContent>
           </DropdownMenu>
-        </>
+        </div>
       )}
       {breadcrumbPaths.length > 0 && (
         <>
@@ -741,7 +768,6 @@ function FileList({
 
   return (
     <>
-      {isPlaceholderData && <FetchingDrawer />}
       <ul
         inert={isPlaceholderData}
         data-testid="file-list"
@@ -781,7 +807,7 @@ function FileList({
           <FileListEmpty />
         </div>
       )}
-      {readmeFile && (
+      {readmeFile && !isPlaceholderData && (
         <ReadmePreview
           file={readmeFile}
           path={path}
@@ -895,7 +921,7 @@ function FileListItem({
     },
     {
       label: "删除",
-      shortcut: selected ? "Delete" : undefined,
+      shortcut: selected ? (isApplePlatform() ? "⌘⌫" : "Delete") : undefined,
       icon: <Trash2 className="mr-2 h-4 w-4" />,
       variant: "destructive",
       onClick: () => onDelete(targetItems()),

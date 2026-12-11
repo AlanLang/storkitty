@@ -37,8 +37,18 @@ export function TimeDisplay({ timeString, className = "" }: TimeDisplayProps) {
   );
 
   useEffect(() => {
-    const update = () => setRelativeTime(formatRelativeTime(timeString));
+    const fileTime = Date.parse(timeString.replace(" ", "T"));
+    let nextUpdate = 0;
+    const update = () => {
+      const now = Date.now();
+      if (now < nextUpdate) return;
+      setRelativeTime(formatRelativeTime(timeString));
+      const elapsed = Math.max(0, now - fileTime);
+      const step = elapsed < 60_000 ? 1000 : elapsed < 3_600_000 ? 60_000 : 3_600_000;
+      nextUpdate = Math.max(now, fileTime) + step - (elapsed % step);
+    };
     update();
+    if (!Number.isFinite(fileTime)) return;
     return subscribeToClock(update);
   }, [timeString]);
 
