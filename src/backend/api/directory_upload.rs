@@ -27,14 +27,24 @@ use crate::backend::{
 pub fn router() -> Router<AppState> {
   Router::new()
     .route("/token", post(issue).get(list))
-    .route("/token/{id}", axum::routing::delete(revoke))
+    .route(
+      "/token/{id}",
+      axum::routing::delete(revoke).patch(update_note),
+    )
     .layer(middleware::from_fn(auth_middleware))
     .route("/files/{*path}", post(upload))
 }
 
 #[derive(Deserialize)]
-struct Directory {
+struct IssueToken {
   path: String,
+  #[serde(default)]
+  note: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateNote {
+  note: String,
 }
 
 async fn checked_dir(state: &AppState, path: &str) -> Option<std::path::PathBuf> {
@@ -63,17 +73,19 @@ fn digest(token: &str) -> String {
 struct TokenInfo {
   id: String,
   path: String,
+  note: String,
 }
 
 async fn list(State(state): State<AppState>) -> Result<Json<Vec<TokenInfo>>, AppError> {
   let conn = state.conn.lock().await;
   let mut stmt =
-    conn.prepare("SELECT id, path FROM directory_upload_tokens ORDER BY path, rowid DESC")?;
+    conn.prepare("SELECT id, path, note FROM directory_upload_tokens ORDER BY path, rowid DESC")?;
   let tokens = stmt
     .query_map([], |row| {
       Ok(TokenInfo {
         id: row.get(0)?,
         path: row.get(1)?,
+        note: row.get(2)?,
       })
     })?
     .collect::<Result<Vec<_>, _>>()?;
@@ -82,18 +94,46 @@ async fn list(State(state): State<AppState>) -> Result<Json<Vec<TokenInfo>>, App
 
 async fn issue(
   State(state): State<AppState>,
-  Json(Directory { path }): Json<Directory>,
+  Json(IssueToken { path, note }): Json<IssueToken>,
 ) -> Result<Response, AppError> {
+  let note = note.trim();
+  if !valid_note(note) {
+    return Ok(StatusCode::BAD_REQUEST.into_response());
+  }
   if checked_dir(&state, &path).await.is_none() {
     return Ok(StatusCode::NOT_FOUND.into_response());
   }
   let id = Uuid::new_v4().to_string();
   let token = Uuid::new_v4().to_string();
   state.conn.lock().await.execute(
-    "INSERT INTO directory_upload_tokens (id, path, digest) VALUES (?1, ?2, ?3)",
-    params![id, path, digest(&token)],
+    "INSERT INTO directory_upload_tokens (id, path, digest, note) VALUES (?1, ?2, ?3, ?4)",
+    params![id, path, digest(&token), note],
   )?;
   Ok(Json(json!({ "id": id, "token": token })).into_response())
+}
+
+fn valid_note(note: &str) -> bool {
+  note.chars().count() <= 120 && !note.chars().any(char::is_control)
+}
+
+async fn update_note(
+  State(state): State<AppState>,
+  Path(id): Path<String>,
+  Json(UpdateNote { note }): Json<UpdateNote>,
+) -> Result<StatusCode, AppError> {
+  let note = note.trim();
+  if !valid_note(note) {
+    return Ok(StatusCode::BAD_REQUEST);
+  }
+  let updated = state.conn.lock().await.execute(
+    "UPDATE directory_upload_tokens SET note = ?1 WHERE id = ?2",
+    params![note, id],
+  )?;
+  Ok(if updated == 0 {
+    StatusCode::NOT_FOUND
+  } else {
+    StatusCode::NO_CONTENT
+  })
 }
 
 async fn revoke(

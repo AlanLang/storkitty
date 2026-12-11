@@ -32,6 +32,7 @@ import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
   ChevronRight,
+  KeyRound,
   Circle,
   CloudDownload,
   Copy,
@@ -332,6 +333,7 @@ function FileToolbar(props: FileToolbarProps) {
                   复制上传命令
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={props.onManageUploadToken}>
+                  <KeyRound />
                   目录上传令牌
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />

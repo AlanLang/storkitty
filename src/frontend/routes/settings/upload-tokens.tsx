@@ -1,6 +1,14 @@
 import { http } from "@/api/http";
 import { DirectoryUploadDialog } from "@/components/directory-upload-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -16,11 +24,29 @@ const queryKey = ["directory-upload-tokens"];
 function UploadTokensSettings() {
   const [path, setPath] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [noteEdit, setNoteEdit] = useState<{
+    id: string;
+    path: string;
+    note: string;
+  } | null>(null);
   const queryClient = useQueryClient();
   const tokens = useQuery({
     queryKey,
     queryFn: () =>
-      http.get("directory-upload/token").json<{ id: string; path: string }[]>(),
+      http
+        .get("directory-upload/token")
+        .json<{ id: string; path: string; note: string }[]>(),
+  });
+
+  const updateNote = useMutation({
+    mutationFn: ({ id, note }: { id: string; note: string }) =>
+      http.patch(`directory-upload/token/${id}`, { json: { note } }),
+    onSuccess: async () => {
+      setNoteEdit(null);
+      await queryClient.invalidateQueries({ queryKey });
+      toast.success("备注已保存");
+    },
+    onError: () => toast.error("保存备注失败"),
   });
 
   const revoke = useMutation({
@@ -67,35 +93,86 @@ function UploadTokensSettings() {
       )}
       {!!tokens.data?.length && (
         <ul className="divide-y rounded-md border">
-          {tokens.data.map(({ id, path: directory }) => (
+          {tokens.data.map(({ id, path: directory, note }) => (
             <li
               key={id}
               className="flex items-center justify-between gap-4 p-3"
             >
-              <span className="min-w-0 break-all font-mono text-sm">
-                {directory}
-                <span className="ml-2 text-muted-foreground">
-                  {id.slice(0, 8)}
+              <div className="min-w-0">
+                {note && (
+                  <p className="break-all text-sm font-medium">{note}</p>
+                )}
+                <span className="min-w-0 break-all font-mono text-sm">
+                  {directory}
+                  <span className="ml-2 text-muted-foreground">
+                    {id.slice(0, 8)}
+                  </span>
                 </span>
-              </span>
-              <Button
-                variant="outline"
-                disabled={revoke.isPending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `撤销 ${directory} 的令牌 ${id.slice(0, 8)}？`,
-                    )
-                  ) {
-                    revoke.mutate(id);
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setNoteEdit({ id, path: directory, note: note ?? "" })
                   }
-                }}
-              >
-                撤销
-              </Button>
+                >
+                  编辑备注
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={revoke.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `撤销 ${directory} 的令牌 ${note ? `${note}（${id.slice(0, 8)}）` : id.slice(0, 8)}？`,
+                      )
+                    ) {
+                      revoke.mutate(id);
+                    }
+                  }}
+                >
+                  撤销
+                </Button>
+              </div>
             </li>
           ))}
         </ul>
+      )}
+      {noteEdit && (
+        <Dialog open onOpenChange={(open) => !open && setNoteEdit(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>编辑令牌备注</DialogTitle>
+              <DialogDescription>
+                {noteEdit.path} · {noteEdit.id.slice(0, 8)}
+              </DialogDescription>
+            </DialogHeader>
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                updateNote.mutate({ id: noteEdit.id, note: noteEdit.note });
+              }}
+            >
+              <div className="space-y-2">
+                <label htmlFor="edit-upload-token-note">备注（可选）</label>
+                <Input
+                  id="edit-upload-token-note"
+                  maxLength={120}
+                  value={noteEdit.note}
+                  onChange={(event) =>
+                    setNoteEdit({ ...noteEdit, note: event.target.value })
+                  }
+                />
+              </div>
+              <DialogFooter>
+                <Button type="submit" disabled={updateNote.isPending}>
+                  保存备注
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
       )}
       {editing && (
         <DirectoryUploadDialog

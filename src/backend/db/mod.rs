@@ -8,11 +8,32 @@ use tokio::sync::Mutex;
 pub type DBConnection = Arc<Mutex<Connection>>;
 
 pub fn init_db() -> anyhow::Result<DBConnection> {
-  let conn = Connection::open("./data.db")?;
+  let mut conn = Connection::open("./data.db")?;
 
   user::create_user_database(&conn)?;
   user::create_passkey_table(&conn)?;
   storage::create_storage_database(&conn)?;
-  conn.execute("CREATE TABLE IF NOT EXISTS directory_upload_tokens (id TEXT PRIMARY KEY NOT NULL, path TEXT NOT NULL, digest TEXT NOT NULL UNIQUE)", [])?;
+  let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+  tx.execute(
+    "CREATE TABLE IF NOT EXISTS directory_upload_tokens (
+      id TEXT PRIMARY KEY NOT NULL,
+      path TEXT NOT NULL,
+      digest TEXT NOT NULL UNIQUE,
+      note TEXT NOT NULL DEFAULT ''
+    )",
+    [],
+  )?;
+  let has_note: bool = tx.query_row(
+    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('directory_upload_tokens') WHERE name = 'note')",
+    [],
+    |row| row.get(0),
+  )?;
+  if !has_note {
+    tx.execute(
+      "ALTER TABLE directory_upload_tokens ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+      [],
+    )?;
+  }
+  tx.commit()?;
   Ok(Arc::new(Mutex::new(conn)))
 }

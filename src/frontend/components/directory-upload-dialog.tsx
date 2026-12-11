@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { toast } from "sonner";
 import { writeTextIntoClipboard } from "@/routes/list/$space/utils/writeTextIntoClipboard";
@@ -22,6 +23,7 @@ export function DirectoryUploadDialog({
   onChange?: () => void;
 }) {
   const [credential, setCredential] = useState<{ id: string; token: string } | null>(null);
+  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const encodedPath = path.split("/").map(encodeURIComponent).join("/");
   const url = new URL(
@@ -34,7 +36,7 @@ export function DirectoryUploadDialog({
     setBusy(true);
     try {
       const result = await http
-        .post("directory-upload/token", { json: { path } })
+        .post("directory-upload/token", { json: { path, note } })
         .json<{ id: string; token: string }>();
       setCredential(result);
       onChange?.();
@@ -54,6 +56,18 @@ export function DirectoryUploadDialog({
             {path} · 令牌仅可向此目录上传文件。同一目录可使用多个令牌。
           </DialogDescription>
         </DialogHeader>
+        {!credential && (
+          <div className="space-y-2">
+            <label htmlFor="new-upload-token-note">备注（可选）</label>
+            <Input
+              id="new-upload-token-note"
+              placeholder="例如 Codex 工作机"
+              maxLength={120}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </div>
+        )}
         {credential && (
           <div className="space-y-2">
             <p className="text-sm">令牌编号 {credential.id.slice(0, 8)}。请保存命令，关闭后无法再次查看密钥。</p>
