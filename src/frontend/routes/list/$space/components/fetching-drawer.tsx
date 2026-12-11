@@ -2,7 +2,7 @@ import { Loader } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function FetchingDrawer() {
-  const [show, setShow] = useState(true);
+  const [show, setShow] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -16,8 +16,11 @@ export function FetchingDrawer() {
   }
 
   return (
-    <div className="flex items-center justify-center p-4 absolute inset-0 z-40 animate-fade-in-delayed">
+    <output
+      aria-label="正在加载目录"
+      className="flex items-center justify-center p-4 absolute inset-0 z-40 pointer-events-none"
+    >
       <Loader className="size-8 animate-spin text-primary" />
-    </div>
+    </output>
   );
 }

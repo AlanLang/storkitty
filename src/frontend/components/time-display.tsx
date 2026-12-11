@@ -13,47 +13,33 @@ interface TimeDisplayProps {
   className?: string;
 }
 
+const clockListeners = new Set<() => void>();
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+
+function subscribeToClock(listener: () => void) {
+  clockListeners.add(listener);
+  clockTimer ??= setInterval(() => {
+    for (const update of clockListeners) update();
+  }, 1000);
+
+  return () => {
+    clockListeners.delete(listener);
+    if (clockListeners.size === 0) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+
 export function TimeDisplay({ timeString, className = "" }: TimeDisplayProps) {
   const [relativeTime, setRelativeTime] = useState(() =>
     formatRelativeTime(timeString)
   );
 
-  // 定期更新相对时间显示
   useEffect(() => {
-    const updateRelativeTime = () => {
-      setRelativeTime(formatRelativeTime(timeString));
-    };
-
-    // 初始更新
-    updateRelativeTime();
-
-    // 根据时间差设置不同的更新频率
-    const now = new Date();
-    const fileTime = new Date(timeString.replace(" ", "T"));
-    const diffMinutes = Math.floor(
-      (now.getTime() - fileTime.getTime()) / (1000 * 60)
-    );
-
-    let interval: ReturnType<typeof setInterval>;
-
-    if (diffMinutes < 1) {
-      // 1分钟内：每秒更新
-      interval = setInterval(updateRelativeTime, 1000);
-    } else if (diffMinutes < 60) {
-      // 1小时内：每分钟更新
-      interval = setInterval(updateRelativeTime, 60 * 1000);
-    } else if (diffMinutes < 1440) {
-      // 24小时
-      // 24小时内：每小时更新
-      interval = setInterval(updateRelativeTime, 60 * 60 * 1000);
-    }
-    // 超过24小时不需要频繁更新
-
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
-    };
+    const update = () => setRelativeTime(formatRelativeTime(timeString));
+    update();
+    return subscribeToClock(update);
   }, [timeString]);
 
   const fullTime = formatFullTime(timeString);

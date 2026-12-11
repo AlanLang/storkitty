@@ -24,6 +24,10 @@ interface ListContextMenuProps {
   onSelectAll?: () => void;
   disabled: boolean;
 }
+export function modifierShortcut(key: string) {
+  return /Mac|iPhone|iPad/.test(navigator.platform) ? `⌘${key}` : `Ctrl+${key}`;
+}
+
 export function ListContextMenu({
   children,
   disabled,
@@ -47,7 +51,7 @@ export function ListContextMenu({
             >
               {pending.mode === "move" ? "移动" : "复制"} {pending.items.length}{" "}
               项到这里
-              <ContextMenuShortcut>⌘v</ContextMenuShortcut>
+              <ContextMenuShortcut>{modifierShortcut("V")}</ContextMenuShortcut>
             </ContextMenuItem>
             <ContextMenuSeparator />
           </>
@@ -110,7 +114,7 @@ export function ListContextMenu({
           onClick={props.onSelectAll}
         >
           全选
-          <ContextMenuShortcut>⌘a</ContextMenuShortcut>
+          <ContextMenuShortcut>{modifierShortcut("A")}</ContextMenuShortcut>
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem inset onClick={props.onRefresh}>

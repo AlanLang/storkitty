@@ -3,6 +3,7 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
@@ -15,6 +16,7 @@ import {
 
 interface MenuItem {
   label: string;
+  shortcut?: string;
   icon: React.ReactNode;
   variant?: "default" | "destructive";
   onClick: () => void;
@@ -72,6 +74,7 @@ export function MenuList({
               >
                 {item.icon}
                 {item.label}
+                {item.shortcut && <ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>}
               </ContextMenuItem>
             );
           })}

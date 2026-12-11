@@ -72,8 +72,8 @@ export function FilePreviewDialog({
     },
     enabled: isOpen && !!file,
     retry: false,
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: 5 * 60_000,
+    gcTime: 5 * 60_000,
   });
 
   const handleOpenChange = (open: boolean) => {

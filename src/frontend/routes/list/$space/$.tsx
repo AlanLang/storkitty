@@ -13,6 +13,11 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -72,7 +77,10 @@ import {
   useDropTarget,
   useFileTransfer,
 } from "./components/file-transfer";
-import { ListContextMenu } from "./components/list-context-menu";
+import {
+  ListContextMenu,
+  modifierShortcut,
+} from "./components/list-context-menu";
 import { ListDialog, type ListDialogProps } from "./components/list-dialog";
 import { ReadmePreview } from "./components/readme-preview";
 import { FileListSidebar } from "./components/sidebar";
@@ -106,20 +114,48 @@ function RouteComponent() {
   );
 }
 
+const sortLabels = {
+  name: "名称",
+  size: "大小",
+  modified: "修改时间",
+} as const;
+type SortField = keyof typeof sortLabels;
+const nameCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
 function FilePage() {
   const queryClient = useQueryClient();
   const [uploadTokenPath, setUploadTokenPath] = useState<string | null>(null);
   const [open, setOpen] = useState<ListDialogProps["open"]>(null);
   const { space, _splat } = Route.useParams();
   const path = urlJoin(space, _splat ?? "");
+  const [sortField, setSortField] = useState<SortField>("name");
+  const [ascending, setAscending] = useState(true);
   const [search, setSearch] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset search when navigating to another directory
   useEffect(() => setSearch(""), [path]);
   const searchTerm = search.trim().toLowerCase();
   const { openFileDialog } = useFileUploadDialog();
   const isMobile = useIsMobile();
-  const { data: listData } = useFileList({ path });
-  const files = filterFiles(listData?.files ?? [], searchTerm);
+  const list = useFileList({ path });
+  const files = (list.data?.files ?? [])
+    .filter(
+      (file) => !searchTerm || file.name.toLowerCase().includes(searchTerm),
+    )
+    .sort((a, b) => {
+      if (a.fileType === "folder" && b.fileType !== "folder") return -1;
+      if (b.fileType === "folder" && a.fileType !== "folder") return 1;
+      const byName = nameCollator.compare(a.name, b.name);
+      const comparison =
+        sortField === "size"
+          ? (a.size ?? 0) - (b.size ?? 0)
+          : sortField === "modified"
+            ? a.modified.localeCompare(b.modified)
+            : byName;
+      return (comparison || byName) * (ascending ? 1 : -1);
+    });
   const transfer = useFileTransfer();
   const fileDelete = useFileDelete();
   const visibleFiles = files.filter(
@@ -129,7 +165,12 @@ function FilePage() {
   const handleDelete = (items: FileInfo[]) => {
     fileDelete.requestDelete(items);
   };
-  useTransferHotkeys(visibleFiles, handleDelete);
+  const selectableFiles = list.isPlaceholderData ? [] : visibleFiles;
+  const selectAll =
+    selectableFiles.length > 0
+      ? () => transfer.selectAll(selectableFiles.map((file) => file.name))
+      : undefined;
+  useTransferHotkeys(selectableFiles, handleDelete);
 
   const { mutate: cloneFileMutation, isPending: isCloning } = useMutation({
     mutationFn: cloneFile,
@@ -171,16 +212,23 @@ function FilePage() {
           setOpen({ type: "remote-download", file: null })
         }
         onRefresh={handleRefresh}
-        onSelectAll={
-          visibleFiles.length > 0
-            ? () => transfer.selectAll(visibleFiles.map((f) => f.name))
-            : undefined
-        }
+        onSelectAll={selectAll}
       >
         <SidebarInset className="flex-1 flex flex-col">
           <div className="border-b p-4 flex items-center h-18 shrink-0">
             <FileToolbar
               search={search}
+              sortField={sortField}
+              ascending={ascending}
+              onSort={(field) => {
+                setAscending(
+                  field === sortField ? !ascending : field === "name",
+                );
+                setSortField(field);
+              }}
+              mobile={isMobile}
+              onRefresh={handleRefresh}
+              onSelectAll={selectAll}
               onSearchChange={setSearch}
               onOpenFileUpload={openFileDialog}
               onCopyUploadCommand={handleCopyUploadCommand}
@@ -200,6 +248,9 @@ function FilePage() {
             <FileBreadcrumb />
             <FileList
               searchTerm={searchTerm}
+              list={list}
+              allRawFiles={files}
+              visibleFiles={visibleFiles}
               onDelete={handleDelete}
               onRename={(file) => setOpen({ type: "rename", file })}
               onEdit={(file) => setOpen({ type: "edit", file })}
@@ -291,6 +342,12 @@ function useTransferHotkeys(
 }
 
 interface FileToolbarProps {
+  sortField: SortField;
+  ascending: boolean;
+  onSort: (field: SortField) => void;
+  mobile: boolean;
+  onRefresh: () => void;
+  onSelectAll?: () => void;
   search: string;
   onSearchChange: (value: string) => void;
   onOpenFileUpload: () => void;
@@ -302,6 +359,7 @@ interface FileToolbarProps {
 }
 
 function FileToolbar(props: FileToolbarProps) {
+  const { pending, pasteHere, pasteBlockedReason } = useFileTransfer();
   return (
     <div className="w-full flex items-center justify-between gap-4">
       <div className="flex-1 flex items-center gap-2">
@@ -346,6 +404,45 @@ function FileToolbar(props: FileToolbarProps) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
+              {props.mobile && (
+                <>
+                  <DropdownMenuItem onClick={props.onRefresh}>
+                    刷新
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!props.onSelectAll}
+                    onClick={props.onSelectAll}
+                  >
+                    全选
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!pending || !!pasteBlockedReason}
+                    onClick={pasteHere}
+                  >
+                    粘贴到这里
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>排序</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  <DropdownMenuRadioGroup value={props.sortField}>
+                    {(Object.keys(sortLabels) as SortField[]).map((field) => (
+                      <DropdownMenuRadioItem
+                        key={field}
+                        value={field}
+                        onSelect={() => props.onSort(field)}
+                      >
+                        {sortLabels[field]}{" "}
+                        {props.sortField === field &&
+                          (props.ascending ? "↑" : "↓")}
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+              <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={props.onOpenFileUpload}>
                   <UploadIcon />
@@ -398,7 +495,7 @@ function FileBreadcrumb() {
     navigate({ to: "/list/$space/$", params: { space, _splat: splat } });
 
   return (
-    <div className="flex items-center space-x-2 text-sm">
+    <div className="flex min-w-0 items-center gap-1 whitespace-nowrap text-sm @container">
       <CrumbButton
         dir={space}
         onClick={() => goTo("")}
@@ -407,28 +504,49 @@ function FileBreadcrumb() {
         <Home className="h-4 w-4" />
       </CrumbButton>
 
-      {breadcrumbPaths.map((pathPart, index) => {
-        const splat = breadcrumbPaths.slice(0, index + 1).join("/");
-        return (
-          <div
-            key={`${index}-${pathPart}`}
-            className="flex items-center space-x-2"
+      {breadcrumbPaths.length > 1 && (
+        <>
+          <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="上级目录"
+                className="h-6 shrink-0 px-1"
+              >
+                <MoreHorizontalIcon />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {breadcrumbPaths.slice(0, -1).map((part, index) => {
+                const splat = breadcrumbPaths.slice(0, index + 1).join("/");
+                return (
+                  <DropdownMenuItem
+                    key={splat}
+                    className="max-w-64"
+                    onClick={() => goTo(splat)}
+                  >
+                    <span className="truncate">{part}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+      {breadcrumbPaths.length > 0 && (
+        <>
+          <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+          <CrumbButton
+            dir={urlJoin(space, _splat ?? "")}
+            onClick={() => goTo(_splat ?? "")}
+            className="h-6 min-w-0 px-1 font-medium"
           >
-            <ChevronRight className="h-3 w-3 text-muted-foreground" />
-            <CrumbButton
-              dir={urlJoin(space, splat)}
-              onClick={() => goTo(splat)}
-              className={`p-1 h-6 text-sm hover:bg-muted ${
-                index === breadcrumbPaths.length - 1
-                  ? "text-foreground font-medium"
-                  : "text-muted-foreground"
-              }`}
-            >
-              {pathPart}
-            </CrumbButton>
-          </div>
-        );
-      })}
+            <span className="truncate">{breadcrumbPaths.at(-1)}</span>
+          </CrumbButton>
+        </>
+      )}
 
       {breadcrumbPaths.length === 0 && (
         <>
@@ -466,14 +584,11 @@ function CrumbButton({
   );
 }
 
-function filterFiles(files: FileInfo[], searchTerm: string) {
-  return searchTerm
-    ? files.filter((file) => file.name.toLowerCase().includes(searchTerm))
-    : files;
-}
-
 function FileList({
   searchTerm,
+  list,
+  allRawFiles,
+  visibleFiles,
   onDelete,
   onRename,
   onEdit,
@@ -481,6 +596,9 @@ function FileList({
   onClone,
 }: {
   searchTerm: string;
+  list: ReturnType<typeof useFileList>;
+  allRawFiles: FileInfo[];
+  visibleFiles: FileInfo[];
   onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
@@ -492,14 +610,10 @@ function FileList({
   const navigate = useNavigate();
   const path = urlJoin(space, _splat ?? "");
   const { data, isLoading, error, isPlaceholderData, refetch, isFetching } =
-    useFileList({ path });
+    list;
   const { selected, isSelecting, toggleSelect, selectRange } =
     useFileTransfer();
   const fileDelete = useFileDelete();
-  const allRawFiles = filterFiles(data?.files ?? [], searchTerm);
-  const visibleFiles = allRawFiles.filter(
-    (f) => !fileDelete.isItemHidden(path, f.name),
-  );
   const orderedNames = visibleFiles.map((f) => f.name);
   const lastVisibleName = visibleFiles.at(-1)?.name;
 
@@ -605,7 +719,11 @@ function FileList({
     );
   }
 
-  if (searchTerm && (allRawFiles.length === 0 || showEmptyAfterExit)) {
+  if (
+    searchTerm &&
+    !isPlaceholderData &&
+    (allRawFiles.length === 0 || (allHidden && showEmptyAfterExit))
+  ) {
     return (
       <output className="block py-12 text-center text-muted-foreground">
         没有匹配的文件或文件夹
@@ -625,6 +743,7 @@ function FileList({
     <>
       {isPlaceholderData && <FetchingDrawer />}
       <ul
+        inert={isPlaceholderData}
         data-testid="file-list"
         className={cn(
           "border rounded-md overflow-hidden transition-[border-color] duration-200",
@@ -738,11 +857,13 @@ function FileListItem({
     },
     {
       label: "移动到…",
+      shortcut: selected ? modifierShortcut("X") : undefined,
       icon: <FolderInput className="mr-2 h-4 w-4" />,
       onClick: () => transfer.startTransfer("move", targetItems()),
     },
     {
       label: "复制到…",
+      shortcut: selected ? modifierShortcut("C") : undefined,
       icon: <Copy className="mr-2 h-4 w-4" />,
       onClick: () => transfer.startTransfer("copy", targetItems()),
     },
@@ -774,6 +895,7 @@ function FileListItem({
     },
     {
       label: "删除",
+      shortcut: selected ? "Delete" : undefined,
       icon: <Trash2 className="mr-2 h-4 w-4" />,
       variant: "destructive",
       onClick: () => onDelete(targetItems()),
