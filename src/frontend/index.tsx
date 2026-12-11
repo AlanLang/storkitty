@@ -5,6 +5,7 @@ import { routeTree } from "./routes/routeTree.gen";
 
 import { AppProvider } from "@/hooks/use-app";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "next-themes";
 import { toast, Toaster } from "sonner";
 import "./index.css";
 
@@ -51,10 +52,12 @@ if (!rootElement.innerHTML) {
   root.render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <Toaster richColors />
-        <AppProvider>
-          <RouterProvider router={router} />
-        </AppProvider>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+          <Toaster richColors />
+          <AppProvider>
+            <RouterProvider router={router} />
+          </AppProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </StrictMode>,
   );

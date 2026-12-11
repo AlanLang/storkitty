@@ -19,8 +19,8 @@ export async function writeTextIntoClipboard(value: string) {
  */
 function fallbackCopyTextToClipboard(text: string): Promise<boolean> {
   return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "text";
+    const activeElement = document.activeElement;
+    const input = document.createElement("textarea");
     input.value = text;
 
     // 设置样式使其不可见但仍能被选中
@@ -30,7 +30,9 @@ function fallbackCopyTextToClipboard(text: string): Promise<boolean> {
     input.style.opacity = "0";
     input.style.pointerEvents = "none";
 
-    document.body.appendChild(input);
+    (activeElement?.closest('[role="dialog"]') ?? document.body).appendChild(
+      input,
+    );
 
     // 异步执行确保DOM更新完成
     setTimeout(() => {
@@ -48,7 +50,8 @@ function fallbackCopyTextToClipboard(text: string): Promise<boolean> {
         }
 
         // 清理元素
-        document.body.removeChild(input);
+        input.remove();
+        if (activeElement instanceof HTMLElement) activeElement.focus();
         resolve(successful);
       }, 10);
     }, 10);

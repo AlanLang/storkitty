@@ -167,6 +167,7 @@ export function ExcalidrawEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              aria-label="保存"
               onClick={handleSave}
               disabled={isSaving || isLoading || loadError}
             >
@@ -176,6 +177,7 @@ export function ExcalidrawEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              aria-label="关闭编辑器"
               onClick={handleClose}
               disabled={isSaving}
             >

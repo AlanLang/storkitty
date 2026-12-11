@@ -78,7 +78,11 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
     const editor = editorRef.current;
     if (!editor) return;
     try {
-      await writeTextIntoClipboard(editor.getValue());
+      const copied = await writeTextIntoClipboard(editor.getValue());
+      if (!copied) {
+        toast.error("复制失败");
+        return;
+      }
       toast.success("内容已复制到剪贴板");
     } catch {
       toast.error("复制失败");
@@ -142,6 +146,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              disabled={isLoading || !!error}
               aria-label="复制编辑器内容"
               onClick={handleCopy}
             >
@@ -151,6 +156,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              aria-label="保存"
               onClick={handleSave}
               disabled={isSaving || isLoading || !!error}
             >
@@ -160,6 +166,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              aria-label="关闭编辑器"
               onClick={handleClose}
             >
               <X />
@@ -180,8 +187,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               <div className="text-center space-y-2">
                 <h3 className="font-semibold text-lg">无法加载文件内容</h3>
                 <p className="text-muted-foreground max-w-sm text-sm break-all">
-                  {decodeURIComponent(error.message) ||
-                    "发生未知错误，请稍后重试"}
+                  {error.message || "发生未知错误，请稍后重试"}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -203,7 +209,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
                 height="100%"
                 defaultLanguage={getLanguage(fileExtension)}
                 defaultValue={data}
-                theme={resolvedTheme === "dark" ? "vs-dark" : "light"}
+                theme={resolvedTheme === "dark" ? "vs-dark" : "vs"}
                 options={{
                   minimap: { enabled: false },
                   fontSize: 14,
