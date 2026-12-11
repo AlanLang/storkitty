@@ -1,3 +1,4 @@
+import { DirectoryUploadDialog } from "@/components/directory-upload-dialog";
 import { cloneFile } from "@/api/file/clone";
 import { generateUploadToken } from "@/api/file/upload-script";
 import { compressDirectory } from "@/api/file/compress";
@@ -107,6 +108,7 @@ function RouteComponent() {
 
 function FilePage() {
   const queryClient = useQueryClient();
+  const [uploadTokenPath, setUploadTokenPath] = useState<string | null>(null);
   const [open, setOpen] = useState<ListDialogProps["open"]>(null);
   const { space, _splat } = Route.useParams();
   const path = urlJoin(space, _splat ?? "");
@@ -174,6 +176,7 @@ function FilePage() {
             <FileToolbar
               onOpenFileUpload={openFileDialog}
               onCopyUploadCommand={handleCopyUploadCommand}
+              onManageUploadToken={() => setUploadTokenPath(path)}
               onCreateFolder={() =>
                 setOpen({ type: "create-folder", file: null })
               }
@@ -200,6 +203,12 @@ function FilePage() {
         </SidebarInset>
       </ListContextMenu>
       <FileBottomDock items={visibleFiles} />
+      {uploadTokenPath && (
+        <DirectoryUploadDialog
+          path={uploadTokenPath}
+          onClose={() => setUploadTokenPath(null)}
+        />
+      )}
       <ListDialog
         path={path}
         open={open}
@@ -274,6 +283,7 @@ function useTransferHotkeys(
 interface FileToolbarProps {
   onOpenFileUpload: () => void;
   onCopyUploadCommand: () => void;
+  onManageUploadToken: () => void;
   onCreateFolder: () => void;
   onCreateFile: (defaultName: string) => void;
   onRemoteDownload: () => void;
@@ -320,6 +330,9 @@ function FileToolbar(props: FileToolbarProps) {
                 <DropdownMenuItem onClick={props.onCopyUploadCommand}>
                   <Copy />
                   复制上传命令
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={props.onManageUploadToken}>
+                  目录上传令牌
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

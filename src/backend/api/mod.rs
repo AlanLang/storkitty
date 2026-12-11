@@ -1,5 +1,6 @@
 mod app;
 mod cli_upload;
+mod directory_upload;
 mod download;
 mod download_zip;
 mod file;
@@ -97,6 +98,7 @@ fn create_api_router() -> Router<AppState> {
       storage::create_storage_router().layer(middleware::from_fn(auth_middleware)),
     )
     .nest("/webauthn", webauthn::create_webauthn_router())
+    .nest("/directory-upload", directory_upload::router())
     .nest(
       "/upload-script",
       upload_script::create_upload_script_router(),

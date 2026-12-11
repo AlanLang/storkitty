@@ -13,7 +13,7 @@ import {
 import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp } from "@/hooks/use-app";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, HardDrive, User } from "lucide-react";
+import { ChevronLeft, HardDrive, KeyRound, User } from "lucide-react";
 import type * as React from "react";
 const settingsNav = [
   {
@@ -26,7 +26,11 @@ const settingsNav = [
     href: "/settings/storage",
     icon: HardDrive,
   },
-  // Add more settings items here in the future
+  {
+    title: "上传令牌",
+    href: "/settings/upload-tokens",
+    icon: KeyRound,
+  },
 ];
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {

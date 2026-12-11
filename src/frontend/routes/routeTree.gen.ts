@@ -14,6 +14,8 @@ import { Route as LoginRouteImport } from './login'
 import { Route as SettingsRouteRouteImport } from './settings/route'
 import { Route as ListRouteRouteImport } from './list/route'
 import { Route as IndexRouteImport } from './index'
+import { Route as SettingsIndexRouteImport } from './settings/index'
+import { Route as SettingsUploadTokensRouteImport } from './settings/upload-tokens'
 import { Route as SettingsStorageRouteImport } from './settings/storage'
 import { Route as SettingsUserRouteRouteImport } from './settings/user/route'
 import { Route as SettingsUserIndexRouteImport } from './settings/user/index'
@@ -45,6 +47,16 @@ const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SettingsRouteRoute,
+} as any)
+const SettingsUploadTokensRoute = SettingsUploadTokensRouteImport.update({
+  id: '/upload-tokens',
+  path: '/upload-tokens',
+  getParentRoute: () => SettingsRouteRoute,
 } as any)
 const SettingsStorageRoute = SettingsStorageRouteImport.update({
   id: '/storage',
@@ -85,6 +97,8 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/upload-tokens': typeof SettingsUploadTokensRoute
+  '/settings/': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
   '/settings/user/profile': typeof SettingsUserProfileRoute
   '/settings/user/security': typeof SettingsUserSecurityRoute
@@ -93,10 +107,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/list': typeof ListRouteRouteWithChildren
-  '/settings': typeof SettingsRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/upload-tokens': typeof SettingsUploadTokensRoute
+  '/settings': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
   '/settings/user/profile': typeof SettingsUserProfileRoute
   '/settings/user/security': typeof SettingsUserSecurityRoute
@@ -111,6 +126,8 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/upload-tokens': typeof SettingsUploadTokensRoute
+  '/settings/': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
   '/settings/user/profile': typeof SettingsUserProfileRoute
   '/settings/user/security': typeof SettingsUserSecurityRoute
@@ -126,6 +143,8 @@ export interface FileRouteTypes {
     | '/setup'
     | '/settings/user'
     | '/settings/storage'
+    | '/settings/upload-tokens'
+    | '/settings/'
     | '/list/$space/$'
     | '/settings/user/profile'
     | '/settings/user/security'
@@ -134,10 +153,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/list'
-    | '/settings'
     | '/login'
     | '/setup'
     | '/settings/storage'
+    | '/settings/upload-tokens'
+    | '/settings'
     | '/list/$space/$'
     | '/settings/user/profile'
     | '/settings/user/security'
@@ -151,6 +171,8 @@ export interface FileRouteTypes {
     | '/setup'
     | '/settings/user'
     | '/settings/storage'
+    | '/settings/upload-tokens'
+    | '/settings/'
     | '/list/$space/$'
     | '/settings/user/profile'
     | '/settings/user/security'
@@ -201,6 +223,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/settings/': {
+      id: '/settings/'
+      path: '/'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof SettingsRouteRoute
+    }
+    '/settings/upload-tokens': {
+      id: '/settings/upload-tokens'
+      path: '/upload-tokens'
+      fullPath: '/settings/upload-tokens'
+      preLoaderRoute: typeof SettingsUploadTokensRouteImport
+      parentRoute: typeof SettingsRouteRoute
     }
     '/settings/storage': {
       id: '/settings/storage'
@@ -277,11 +313,15 @@ const SettingsUserRouteRouteWithChildren =
 interface SettingsRouteRouteChildren {
   SettingsUserRouteRoute: typeof SettingsUserRouteRouteWithChildren
   SettingsStorageRoute: typeof SettingsStorageRoute
+  SettingsUploadTokensRoute: typeof SettingsUploadTokensRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
 }
 
 const SettingsRouteRouteChildren: SettingsRouteRouteChildren = {
   SettingsUserRouteRoute: SettingsUserRouteRouteWithChildren,
   SettingsStorageRoute: SettingsStorageRoute,
+  SettingsUploadTokensRoute: SettingsUploadTokensRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
 }
 
 const SettingsRouteRouteWithChildren = SettingsRouteRoute._addFileChildren(

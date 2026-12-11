@@ -232,7 +232,7 @@ async fn resolve_dir(
   Ok(Some(p))
 }
 
-async fn resolve_root_and_dir(
+pub(super) async fn resolve_root_and_dir(
   state: &AppState,
   target_path: &str,
 ) -> anyhow::Result<Option<(std::path::PathBuf, std::path::PathBuf)>> {
