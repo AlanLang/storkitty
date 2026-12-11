@@ -67,13 +67,16 @@ export function ListDialog({
         onFinish={onFinish}
       />
 
-      <FileEditDialog
-        path={path}
-        fileName={file?.name ?? ""}
-        isOpen={open?.type === "edit" && file?.fileType === FileType.File}
-        onCancel={onCancel}
-        onFinish={onFinish}
-      />
+      {open?.type === "edit" && file?.fileType === FileType.File && (
+        <FileEditDialog
+          key={`${path}/${file.name}`}
+          path={path}
+          fileName={file.name}
+          isOpen
+          onCancel={onCancel}
+          onFinish={onFinish}
+        />
+      )}
 
       <FilePreviewDialog
         path={path}

@@ -20,6 +20,7 @@ import {
   Save,
   X,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import { lazy, Suspense, useRef, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { toast } from "sonner";
@@ -34,22 +35,12 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
   const filePath = `${path}/${fileName}`;
   const fileExtension = fileName.split(".").pop() || "txt";
   const editorRef = useRef<Parameters<OnMount>[0]>(null);
-  const isChanged = useRef(false);
+  const hasSaved = useRef(false);
+  const savedContent = useRef("");
+  const saving = useRef(false);
+  const [dirty, setDirty] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
-
-  const theme = localStorage.getItem("theme") || "light";
-  const isDark = theme === "dark";
-
-  useHotkeys(
-    "mod+s",
-    () => {
-      handleSave();
-    },
-    {
-      enabled: isOpen,
-      preventDefault: true,
-    },
-  );
+  const { resolvedTheme } = useTheme();
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["file-content", filePath],
@@ -64,14 +55,23 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
     mutationFn: async (content: string) => {
       await saveFileContent(filePath, content);
     },
-    onSuccess: () => {
-      isChanged.current = true;
+    onSuccess: (_, content) => {
+      hasSaved.current = true;
+      savedContent.current = content;
+      setDirty(editorRef.current?.getValue() !== content);
       toast.success("保存成功");
+    },
+    onError: () => toast.error("保存失败"),
+    onSettled: () => {
+      saving.current = false;
     },
   });
 
   const handleSave = () => {
-    saveContent(editorRef.current?.getValue() || "");
+    const editor = editorRef.current;
+    if (!editor || saving.current) return;
+    saving.current = true;
+    saveContent(editor.getValue());
   };
 
   const handleCopy = async () => {
@@ -90,20 +90,22 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
   };
 
   const handleClose = () => {
-    if (isChanged.current) {
-      onFinish();
-    } else {
-      onCancel();
-    }
-    isChanged.current = false;
+    if (saving.current) return;
+    if (dirty && !window.confirm("放弃未保存的更改？")) return;
+    if (hasSaved.current) onFinish();
+    else onCancel();
   };
 
+  useHotkeys("mod+s", handleSave, { enabled: isOpen, preventDefault: true });
+
   return (
-    <Dialog open={isOpen} onOpenChange={handleClose}>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) handleClose();
+      }}
+    >
       <DialogContent
-        onEscapeKeyDown={(e) => {
-          e.preventDefault();
-        }}
         showCloseButton={false}
         className={cn(
           DIALOG_CONTENT_CLASSNAME,
@@ -116,6 +118,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
           <DialogTitle className="flex items-center gap-2">
             <FileIcon fileInfo={{ name: fileName, fileType: FileType.File }} />
             {fileName}
+            {dirty && <span title="有未保存的更改">●</span>}
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           </DialogTitle>
           <div className="flex items-center gap-2">
@@ -149,7 +152,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
               size="icon"
               className="h-8 w-8 rounded-full outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
               onClick={handleSave}
-              disabled={isSaving}
+              disabled={isSaving || isLoading || !!error}
             >
               <Save />
             </Button>
@@ -200,7 +203,7 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
                 height="100%"
                 defaultLanguage={getLanguage(fileExtension)}
                 defaultValue={data}
-                theme={isDark ? "vs-dark" : "light"}
+                theme={resolvedTheme === "dark" ? "vs-dark" : "light"}
                 options={{
                   minimap: { enabled: false },
                   fontSize: 14,
@@ -218,8 +221,11 @@ export function TextFileEditDialog(props: FileEditDialogProps) {
                     }
                   });
                   editorRef.current = editor;
+                  savedContent.current = editor.getValue();
                 }}
-                keepCurrentModel={true}
+                onChange={(content) =>
+                  setDirty((content ?? "") !== savedContent.current)
+                }
               />
             </Suspense>
           )}
