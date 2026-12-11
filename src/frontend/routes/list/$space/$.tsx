@@ -53,6 +53,7 @@ import {
   Timer,
   Trash2,
   UploadIcon,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
@@ -113,10 +114,14 @@ function FilePage() {
   const [open, setOpen] = useState<ListDialogProps["open"]>(null);
   const { space, _splat } = Route.useParams();
   const path = urlJoin(space, _splat ?? "");
+  const [search, setSearch] = useState("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset search when navigating to another directory
+  useEffect(() => setSearch(""), [path]);
+  const searchTerm = search.trim().toLowerCase();
   const { openFileDialog } = useFileUploadDialog();
   const isMobile = useIsMobile();
   const { data: listData } = useFileList({ path });
-  const files = listData?.files ?? [];
+  const files = filterFiles(listData?.files ?? [], searchTerm);
   const transfer = useFileTransfer();
   const fileDelete = useFileDelete();
   const visibleFiles = files.filter(
@@ -175,6 +180,8 @@ function FilePage() {
         <SidebarInset className="flex-1 flex flex-col">
           <div className="border-b p-4 flex items-center h-18 shrink-0">
             <FileToolbar
+              search={search}
+              onSearchChange={setSearch}
               onOpenFileUpload={openFileDialog}
               onCopyUploadCommand={handleCopyUploadCommand}
               onManageUploadToken={() => setUploadTokenPath(path)}
@@ -192,6 +199,7 @@ function FilePage() {
           <FileDropZone className="flex-1 p-4 flex flex-col gap-4">
             <FileBreadcrumb />
             <FileList
+              searchTerm={searchTerm}
               onDelete={handleDelete}
               onRename={(file) => setOpen({ type: "rename", file })}
               onEdit={(file) => setOpen({ type: "edit", file })}
@@ -282,6 +290,8 @@ function useTransferHotkeys(
 }
 
 interface FileToolbarProps {
+  search: string;
+  onSearchChange: (value: string) => void;
   onOpenFileUpload: () => void;
   onCopyUploadCommand: () => void;
   onManageUploadToken: () => void;
@@ -295,7 +305,27 @@ function FileToolbar(props: FileToolbarProps) {
     <div className="w-full flex items-center justify-between gap-4">
       <div className="flex-1 flex items-center gap-2">
         <SidebarTrigger />
-        <Input placeholder="搜索文件" className="w-full" />
+        <div className="relative min-w-0 flex-1">
+          <Input
+            aria-label="搜索当前目录"
+            placeholder="搜索文件"
+            className="w-full pr-9"
+            value={props.search}
+            onChange={(event) => props.onSearchChange(event.target.value)}
+          />
+          {props.search && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="清空搜索"
+              className="absolute right-0 top-0 size-9"
+              onClick={() => props.onSearchChange("")}
+            >
+              <X />
+            </Button>
+          )}
+        </div>
       </div>
       <div className="flex items-center gap-2">
         <Toggle
@@ -443,13 +473,21 @@ function CrumbButton({
   );
 }
 
+function filterFiles(files: FileInfo[], searchTerm: string) {
+  return searchTerm
+    ? files.filter((file) => file.name.toLowerCase().includes(searchTerm))
+    : files;
+}
+
 function FileList({
+  searchTerm,
   onDelete,
   onRename,
   onEdit,
   onPreview,
   onClone,
 }: {
+  searchTerm: string;
   onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
@@ -464,7 +502,7 @@ function FileList({
   const { selected, isSelecting, toggleSelect, selectRange } =
     useFileTransfer();
   const fileDelete = useFileDelete();
-  const allRawFiles = data?.files ?? [];
+  const allRawFiles = filterFiles(data?.files ?? [], searchTerm);
   const visibleFiles = allRawFiles.filter(
     (f) => !fileDelete.isItemHidden(path, f.name),
   );
@@ -562,6 +600,14 @@ function FileList({
           无法获取文件列表，请检查网络连接或重试
         </p>
       </div>
+    );
+  }
+
+  if (searchTerm && (allRawFiles.length === 0 || showEmptyAfterExit)) {
+    return (
+      <output className="block py-12 text-center text-muted-foreground">
+        没有匹配的文件或文件夹
+      </output>
     );
   }
 
