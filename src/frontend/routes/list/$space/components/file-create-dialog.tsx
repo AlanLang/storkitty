@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import {
   createFile,
   type CreateFileDto,
@@ -68,11 +69,14 @@ export function FileCreateDialog({
   const { mutate, isPending } = useMutation({
     mutationFn: createFile,
     onSuccess: () => {
+      toast.success("文件已创建");
       onFinish();
     },
+    onError: () => toast.error("创建文件失败"),
   });
 
   const handleConfirm = async () => {
+    if (isPending) return;
     mutate({ name: form.getValues().name, path });
   };
 

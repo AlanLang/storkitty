@@ -131,9 +131,11 @@ function FilePage() {
   };
   useTransferHotkeys(visibleFiles, handleDelete);
 
-  const { mutate: cloneFileMutation } = useMutation({
+  const { mutate: cloneFileMutation, isPending: isCloning } = useMutation({
     mutationFn: cloneFile,
+    onError: () => toast.error("创建版本失败"),
     onSuccess: () => {
+      toast.success("版本已创建");
       queryClient.invalidateQueries({ queryKey: [QUERY_KEY, path] });
     },
   });
@@ -202,9 +204,10 @@ function FilePage() {
               onRename={(file) => setOpen({ type: "rename", file })}
               onEdit={(file) => setOpen({ type: "edit", file })}
               onPreview={(file) => setOpen({ type: "preview", file })}
-              onClone={(file) =>
-                cloneFileMutation({ path, fileName: file.name })
-              }
+              onClone={(file) => {
+                if (!isCloning)
+                  cloneFileMutation({ path, fileName: file.name });
+              }}
             />
           </FileDropZone>
         </SidebarInset>
@@ -488,7 +491,8 @@ function FileList({
   const { space, _splat } = Route.useParams();
   const navigate = useNavigate();
   const path = urlJoin(space, _splat ?? "");
-  const { data, isLoading, error, isPlaceholderData } = useFileList({ path });
+  const { data, isLoading, error, isPlaceholderData, refetch, isFetching } =
+    useFileList({ path });
   const { selected, isSelecting, toggleSelect, selectRange } =
     useFileTransfer();
   const fileDelete = useFileDelete();
@@ -589,6 +593,14 @@ function FileList({
         <p className="text-muted-foreground text-center">
           无法获取文件列表，请检查网络连接或重试
         </p>
+        <Button
+          className="mt-4"
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          重试
+        </Button>
       </div>
     );
   }

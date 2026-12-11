@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { createRemoteDownload } from "@/api/remote-download";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,9 +44,11 @@ export function RemoteDownloadDialog({
       await createRemoteDownload(path, urls);
     },
     onSuccess: () => {
+      toast.success("离线下载任务已添加");
       onFinish();
       setTaskDrawerOpen("remote-download");
     },
+    onError: () => toast.error("添加离线下载任务失败"),
   });
 
   const handleClose = () => {
@@ -54,6 +57,7 @@ export function RemoteDownloadDialog({
   };
 
   const handleConfirm = async () => {
+    if (isPending) return;
     if (!urls.trim()) {
       return;
     }

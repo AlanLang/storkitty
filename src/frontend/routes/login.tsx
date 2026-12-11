@@ -116,7 +116,6 @@ function LoginForm() {
       } else {
         toast.error("登录失败，请稍后重试");
       }
-      token.remove();
     },
   });
 

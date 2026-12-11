@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { renameFolder } from "@/api/folder/rename";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,8 +42,10 @@ export function FolderRenameDialog({
   const { mutate, isPending } = useMutation({
     mutationFn: renameFolder,
     onSuccess: () => {
+      toast.success("重命名成功");
       onFinish();
     },
+    onError: () => toast.error("重命名失败"),
   });
 
   const handleClose = () => {
@@ -51,6 +54,7 @@ export function FolderRenameDialog({
   };
 
   const handleConfirm = async () => {
+    if (isPending) return;
     if (!newName || newName === name) {
       return;
     }

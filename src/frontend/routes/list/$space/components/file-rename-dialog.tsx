@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { renameFile } from "@/api/file/rename";
 import { Button } from "@/components/ui/button";
 import {
@@ -61,8 +62,10 @@ export function FileRenameDialog({
   const { mutate, isPending } = useMutation({
     mutationFn: renameFile,
     onSuccess: () => {
+      toast.success("重命名成功");
       onFinish();
     },
+    onError: () => toast.error("重命名失败"),
   });
 
   const handleClose = () => {
@@ -71,6 +74,7 @@ export function FileRenameDialog({
   };
 
   const handleConfirm = async () => {
+    if (isPending) return;
     if (!newName || newName === name) {
       return;
     }

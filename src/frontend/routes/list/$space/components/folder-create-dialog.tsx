@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import {
   createFolder,
   type CreateFolderDto,
@@ -45,11 +46,14 @@ export function FolderCreateDialog({
   const { mutate, isPending } = useMutation({
     mutationFn: createFolder,
     onSuccess: () => {
+      toast.success("文件夹已创建");
       onFinish();
     },
+    onError: () => toast.error("创建文件夹失败"),
   });
 
   const handleConfirm = async () => {
+    if (isPending) return;
     mutate({ name: form.getValues().name, path });
   };
 
