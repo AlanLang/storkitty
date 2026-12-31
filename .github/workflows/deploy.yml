@@ -1,0 +1,128 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: rust:1-bookworm
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build and SSH dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update && apt-get install -y --no-install-recommends libssl-dev zlib1g-dev libzstd-dev unzip openssh-client && rm -rf /var/lib/apt/lists/*
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "bookworm-release"
+
+      - name: Install frontend dependencies and build
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          bun run build
+          test -f web/index.html
+
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          cargo build --release --locked
+          strip target/release/storkitty
+          test -x target/release/storkitty
+
+      - name: Package release artifact
+        run: |
+          set -euo pipefail
+          rm -rf dist release.tar.gz
+          mkdir -p dist
+          cp target/release/storkitty dist/storkitty
+          chmod 755 dist/storkitty
+          cp -r web dist/web
+          (cd dist && tar -czf ../release.tar.gz storkitty web)
+
+          ARCHIVE_ENTRIES="$(tar -tzf release.tar.gz)"
+          printf '%s\n' "${ARCHIVE_ENTRIES}" | grep -qx 'storkitty'
+          printf '%s\n' "${ARCHIVE_ENTRIES}" | grep -qx 'web/index.html'
+          if printf '%s\n' "${ARCHIVE_ENTRIES}" | grep -Eq '(^/|^\.\./|/\.\./|/\.\.$|^\.\.$)'; then
+            echo "Archive contains unsafe paths" >&2
+            exit 1
+          fi
+
+      - name: Deploy release
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+
+          for var in DEPLOY_HOST DEPLOY_PORT DEPLOY_USER DEPLOY_HOST_KEY DEPLOY_SSH_KEY; do
+            if [ -z "${!var:-}" ]; then
+              echo "Missing required secret: ${var}" >&2
+              exit 1
+            fi
+          done
+
+          SSH_DIR="$(mktemp -d)"
+          trap 'rm -rf "${SSH_DIR}"' EXIT
+          chmod 700 "${SSH_DIR}"
+
+          umask 077
+          printf '%s\n' "${DEPLOY_SSH_KEY%$'\n'}" > "${SSH_DIR}/key"
+          chmod 600 "${SSH_DIR}/key"
+
+          printf '%s\n' "${DEPLOY_HOST_KEY%$'\n'}" > "${SSH_DIR}/known_hosts"
+          chmod 600 "${SSH_DIR}/known_hosts"
+
+          RELEASE_ID="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA:0:7}"
+          echo "Deploying release ${RELEASE_ID}"
+
+          ssh \
+            -i "${SSH_DIR}/key" \
+            -p "${DEPLOY_PORT}" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="${SSH_DIR}/known_hosts" \
+            -o LogLevel=ERROR \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "deploy ${RELEASE_ID}" < release.tar.gz
