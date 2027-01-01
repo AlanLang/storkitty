@@ -1,14 +1,21 @@
 use std::path::PathBuf;
 
 use anyhow::Context;
-use axum::{body::Body, response::Response};
-use reqwest::{
-  StatusCode,
-  header::{CONTENT_DISPOSITION, CONTENT_TYPE},
+use axum::{
+  body::Body,
+  http::{
+    StatusCode,
+    header::{CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, CONTENT_TYPE},
+  },
+  response::Response,
 };
 use tokio_util::io::ReaderStream;
 
 use crate::backend::error::AppError;
+
+fn needs_sandbox_csp(content_type: &str) -> bool {
+  content_type.starts_with("text/html") || content_type.starts_with("image/svg+xml")
+}
 
 /// 获取可在浏览器中直接预览的文件的 MIME 类型
 pub fn get_previewable_mime_type(extension: &str) -> Option<&str> {
@@ -109,14 +116,22 @@ pub async fn open_previewable_file(
   let content_disposition = format!("inline; filename=\"{}\"", file_name);
 
   // 构建响应
-  let response = Response::builder()
+  let mut builder = Response::builder()
     .status(StatusCode::OK)
     .header(CONTENT_TYPE, content_type)
     .header(CONTENT_DISPOSITION, content_disposition)
     .header("Content-Length", file_size.to_string())
-    .header("Cache-Control", "public, max-age=31536000") // 缓存一年
-    .body(body)
-    .context("无法构建响应")?;
+    .header("Cache-Control", "public, max-age=31536000"); // 缓存一年
+
+  // 对 HTML/SVG 强制沙箱隔离（不含 allow-same-origin），防止直接新标签页打开时窃取主站登录态
+  if needs_sandbox_csp(content_type) {
+    builder = builder.header(
+      CONTENT_SECURITY_POLICY,
+      "sandbox allow-scripts allow-forms allow-popups allow-modals",
+    );
+  }
+
+  let response = builder.body(body).context("无法构建响应")?;
 
   Ok(response)
 }

@@ -13,30 +13,29 @@
 <body>
   <div id="content" class="markdown-body" style="padding:8px"></div>
 
+  <!-- Mermaid 原始文本通过 data 属性传递，避免 JS 模板字符串注入 -->
+  <div id="mermaid-source" style="display:none" data-src="{{ data|escape }}"></div>
   <!-- Mermaid 容器 -->
   <div id="mermaid-container"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/mermaid/dist/mermaid.min.js"></script>
   <script>
-    // 初始化 Mermaid
-    mermaid.initialize({ startOnLoad: false });
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
 
     document.addEventListener("DOMContentLoaded", () => {
-      const raw = `{{ data|escape }}`; // 原始 mermaid 文本
-      
-      // 动态创建节点
+      const sourceEl = document.getElementById("mermaid-source");
+      const raw = sourceEl?.dataset.src ?? "";
+
       const el = document.createElement("div");
       el.className = "mermaid";
       el.textContent = raw;
 
       document.getElementById("mermaid-container").appendChild(el);
 
-      // 渲染
       mermaid.run({
         nodes: [el]
       });
 
-      // 渲染完成后显示
       el.style.visibility = "visible";
     });
   </script>

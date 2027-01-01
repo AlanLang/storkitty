@@ -1,12 +1,14 @@
 use std::path::Path;
 
 use askama::Template;
-use axum::{body::Body, response::Response};
-use reqwest::{StatusCode, header::CONTENT_TYPE};
+use axum::{
+  body::Body,
+  http::{StatusCode, header::CONTENT_TYPE},
+  response::Response,
+};
 
 use crate::backend::error::AppError;
 
-// 定义模板数据结构：与 templates/index.html 绑定
 #[derive(Template)]
 #[template(path = "excalidraw.html.askama")]
 struct IndexTemplate<'a> {
@@ -22,15 +24,35 @@ pub fn is_excalidraw_file(path: &Path) -> bool {
     == Some("excalidraw".to_string())
 }
 
+/// 校验并安全转义嵌入 `<script>` 中的 JSON，阻止 `</script>` 及行分隔符注入
+fn sanitize_inline_json(raw: &str) -> Result<String, AppError> {
+  let trimmed = raw.trim();
+  let json_text = if trimmed.is_empty() {
+    "{}".to_string()
+  } else {
+    serde_json::from_str::<serde_json::Value>(trimmed)
+      .map_err(|_| AppError::new("Excalidraw 文件不是合法的 JSON"))?;
+    trimmed.to_string()
+  };
+  Ok(
+    json_text
+      .replace('<', "\\u003c")
+      .replace('>', "\\u003e")
+      .replace('\u{2028}', "\\u2028")
+      .replace('\u{2029}', "\\u2029"),
+  )
+}
+
 pub async fn open_excalidraw_file(path: &Path) -> Result<axum::response::Response, AppError> {
   let content = tokio::fs::read_to_string(path).await.map_err(|e| {
     log::error!("Failed to read excalidraw file: {}", e);
     AppError::new("Failed to read excalidraw file")
   })?;
+  let safe_json = sanitize_inline_json(&content)?;
 
   let template = IndexTemplate {
     title: "Excalidraw",
-    data: &content,
+    data: &safe_json,
   };
   let html = template.render().map_err(|e| {
     log::error!("Failed to render excalidraw template: {}", e);
@@ -39,7 +61,7 @@ pub async fn open_excalidraw_file(path: &Path) -> Result<axum::response::Respons
   Ok(
     Response::builder()
       .status(StatusCode::OK)
-      .header(CONTENT_TYPE, "text/html")
+      .header(CONTENT_TYPE, "text/html; charset=utf-8")
       .body(Body::from(html))
       .unwrap(),
   )
@@ -73,7 +95,10 @@ mod tests {
     assert_eq!(response.status(), StatusCode::OK);
 
     // Check content type
-    assert_eq!(response.headers().get(CONTENT_TYPE).unwrap(), "text/html");
+    assert_eq!(
+      response.headers().get(CONTENT_TYPE).unwrap(),
+      "text/html; charset=utf-8"
+    );
 
     // Read body
     let body_bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
@@ -83,5 +108,15 @@ mod tests {
 
     // Verify the JSON content is injected
     assert!(body_str.contains(json_content));
+  }
+
+  #[test]
+  fn sanitize_inline_json_neutralizes_script_breakout() {
+    let payload = r#"{"text":"</script><script>alert(1)</script>"}"#;
+    let sanitized = sanitize_inline_json(payload).unwrap();
+    assert!(!sanitized.contains("</script>"));
+    assert!(sanitized.contains("\\u003c/script\\u003e"));
+    assert!(sanitize_inline_json("not json").is_err());
+    assert_eq!(sanitize_inline_json("   ").unwrap(), "{}");
   }
 }

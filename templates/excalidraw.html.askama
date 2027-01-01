@@ -38,8 +38,11 @@
   const Excalidraw = ExcalidrawLib.Excalidraw;
   const App = () => {
     const initialData = {{ data|safe }};
-      initialData.appState.viewModeEnabled = true;
-      initialData.appState.zenModeEnabled = true;
+    initialData.appState = {
+      ...(initialData.appState || {}),
+      viewModeEnabled: true,
+      zenModeEnabled: true,
+    };
         return React.createElement(
           "div",
           { style: { height: "100%", width: "100%" } },

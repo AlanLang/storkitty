@@ -1,12 +1,14 @@
 use std::path::Path;
 
 use askama::Template;
-use axum::{body::Body, response::Response};
-use reqwest::{StatusCode, header::CONTENT_TYPE};
+use axum::{
+  body::Body,
+  http::{StatusCode, header::CONTENT_TYPE},
+  response::Response,
+};
 
 use crate::backend::error::AppError;
 
-// 定义模板数据结构：与 templates/index.html 绑定
 #[derive(Template)]
 #[template(path = "markdown.html.askama")]
 struct IndexTemplate<'a> {
@@ -24,8 +26,8 @@ pub fn is_markdown_file(path: &Path) -> bool {
 
 pub async fn open_markdown_file(path: &Path) -> Result<axum::response::Response, AppError> {
   let content = tokio::fs::read_to_string(path).await.map_err(|e| {
-    log::error!("Failed to read excalidraw file: {}", e);
-    AppError::new("Failed to read excalidraw file")
+    log::error!("Failed to read markdown file: {}", e);
+    AppError::new("Failed to read markdown file")
   })?;
 
   let template = IndexTemplate {
@@ -37,13 +39,13 @@ pub async fn open_markdown_file(path: &Path) -> Result<axum::response::Response,
     data: &content,
   };
   let html = template.render().map_err(|e| {
-    log::error!("Failed to render excalidraw template: {}", e);
-    AppError::new("Failed to render excalidraw template")
+    log::error!("Failed to render markdown template: {}", e);
+    AppError::new("Failed to render markdown template")
   })?;
   Ok(
     Response::builder()
       .status(StatusCode::OK)
-      .header(CONTENT_TYPE, "text/html")
+      .header(CONTENT_TYPE, "text/html; charset=utf-8")
       .body(Body::from(html))
       .unwrap(),
   )

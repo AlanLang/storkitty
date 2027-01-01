@@ -8,9 +8,12 @@
 <body>
   <div id="content" class="markdown-body" style="padding:8px" data-md="{{ data|escape }}"></div>
   <script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <script>
- const raw = document.getElementById('content').dataset.md;
-  document.getElementById('content').innerHTML = marked.parse(raw);
+  const container = document.getElementById('content');
+  const raw = container.dataset.md || '';
+  const html = marked.parse(raw);
+  container.innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html) : '';
   </script>
 </body>
 </html>
