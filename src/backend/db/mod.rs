@@ -9,6 +9,11 @@ pub type DBConnection = Arc<Mutex<Connection>>;
 
 pub fn init_db() -> anyhow::Result<DBConnection> {
   let mut conn = Connection::open("./data.db")?;
+  conn.execute_batch(
+    "PRAGMA journal_mode = WAL;
+     PRAGMA foreign_keys = ON;
+     PRAGMA busy_timeout = 5000;",
+  )?;
 
   user::create_user_database(&conn)?;
   user::create_passkey_table(&conn)?;

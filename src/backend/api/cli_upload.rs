@@ -122,8 +122,8 @@ async fn handle_chunk(
     .and_then(|h| h.to_str().ok())
     .and_then(|s| s.parse().ok())
   {
-    Some(v) => v,
-    None => return Ok((StatusCode::BAD_REQUEST, "Missing X-Total-Chunks").into_response()),
+    Some(v) if v > 0 && v <= 100_000 && chunk_index < v => v,
+    _ => return Ok((StatusCode::BAD_REQUEST, "Invalid chunk headers").into_response()),
   };
   let filename_encoded = match headers.get("X-Filename").and_then(|h| h.to_str().ok()) {
     Some(v) => v.to_string(),
@@ -219,26 +219,21 @@ async fn resolve_dir(
   state: &AppState,
   target_path: &str,
 ) -> anyhow::Result<Option<std::path::PathBuf>> {
-  let (storage_key, rel_path) = split_path(target_path);
-  let conn = state.conn.lock().await;
-  let storage = db::storage::get_storage_by_path(&conn, &storage_key).context("存储不存在")?;
-  if storage.disabled {
-    return Ok(None);
-  }
-  let mut p = std::path::PathBuf::from(&storage.local_path);
-  if let Some(rel) = rel_path {
-    p = p.join(rel);
-  }
-  Ok(Some(p))
+  Ok(resolve_root_and_dir(state, target_path).await?.map(|(_, d)| d))
 }
 
 pub(super) async fn resolve_root_and_dir(
   state: &AppState,
   target_path: &str,
 ) -> anyhow::Result<Option<(std::path::PathBuf, std::path::PathBuf)>> {
+  if !utils::validate::is_safe_relative_path(target_path) {
+    anyhow::bail!("路径不合法");
+  }
   let (storage_key, rel_path) = split_path(target_path);
-  let conn = state.conn.lock().await;
-  let storage = db::storage::get_storage_by_path(&conn, &storage_key).context("存储不存在")?;
+  let storage = {
+    let conn = state.conn.lock().await;
+    db::storage::get_storage_by_path(&conn, &storage_key).context("存储不存在")?
+  };
   if storage.disabled {
     return Ok(None);
   }
@@ -246,6 +241,9 @@ pub(super) async fn resolve_root_and_dir(
   let mut dir = root.clone();
   if let Some(rel) = rel_path {
     dir = dir.join(rel);
+  }
+  if crate::backend::extractor::storage::ensure_within_root(&root, &dir).is_err() {
+    anyhow::bail!("路径不合法");
   }
   Ok(Some((root, dir)))
 }

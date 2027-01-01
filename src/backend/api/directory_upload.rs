@@ -32,7 +32,10 @@ pub fn router() -> Router<AppState> {
       axum::routing::delete(revoke).patch(update_note),
     )
     .layer(middleware::from_fn(auth_middleware))
-    .route("/files/{*path}", post(upload))
+    .route(
+      "/files/{*path}",
+      post(upload).layer(axum::extract::DefaultBodyLimit::disable()),
+    )
 }
 
 #[derive(Deserialize)]

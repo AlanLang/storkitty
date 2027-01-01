@@ -18,13 +18,23 @@ pub async fn list_files(
   State(state): State<AppState>,
   Path(path): Path<String>,
 ) -> Result<Json<FileListResponse>, AppError> {
-  let conn = state.conn.lock().await;
-  let (storage_path, path) = split_path(&path);
-  let storage = storage::get_storage_by_path(&conn, &storage_path).context("存储不存在")?;
+  if !utils::validate::is_safe_relative_path(&path) {
+    return Err(AppError::new("存储路径不合法"));
+  }
+  let (storage_path, rel_path) = split_path(&path);
+  let storage = {
+    let conn = state.conn.lock().await;
+    storage::get_storage_by_path(&conn, &storage_path).context("存储不存在")?
+  };
   if storage.disabled {
     return Err(AppError::new("存储已禁用"));
   }
-  let local_path = PathBuf::from(&storage.local_path).join(path.unwrap_or_default());
+  let root_path = PathBuf::from(&storage.local_path);
+  let local_path = match rel_path {
+    Some(rel) if !rel.is_empty() => root_path.join(rel),
+    _ => root_path.clone(),
+  };
+  crate::backend::extractor::storage::ensure_within_root(&root_path, &local_path)?;
   log::info!("local_path: {}", local_path.display());
 
   if !local_path.exists() {

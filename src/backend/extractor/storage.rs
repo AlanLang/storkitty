@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Component, Path as FsPath, PathBuf};
 
 use anyhow::Context;
 use axum::{
@@ -26,15 +26,55 @@ impl SafePath {
     Self(path)
   }
 
+  /// 安全拼接相对子路径：拒绝绝对路径、前导分隔符、`..`、`.` 及非法控制字符，
+  /// 允许系统合法字符（如 `?`、`:`），确保拼接结果不会逃出当前目录。
   pub fn safe_join(&self, input: &str) -> Result<PathBuf, AppError> {
-    if !utils::validate::validate_path(input) {
+    if input.is_empty() || input.starts_with('/') || input.starts_with('\\') {
       return Err(AppError::new("路径不合法"));
     }
-    Ok(self.0.join(input))
+    let mut joined = self.0.clone();
+    let mut has_segment = false;
+    for segment in input.split('/') {
+      if segment.is_empty() || !utils::validate::validate_upload_filename(segment) {
+        return Err(AppError::new("路径不合法"));
+      }
+      if !matches!(
+        FsPath::new(segment).components().next(),
+        Some(Component::Normal(_))
+      ) {
+        return Err(AppError::new("路径不合法"));
+      }
+      joined.push(segment);
+      has_segment = true;
+    }
+    if !has_segment || !joined.starts_with(&self.0) {
+      return Err(AppError::new("路径不合法"));
+    }
+    Ok(joined)
   }
 
   pub fn get_path(&self) -> PathBuf {
     self.0.clone()
+  }
+}
+
+/// 校验目标路径（或其最近存在的祖先目录）不会通过符号链接逃出存储根目录
+pub fn ensure_within_root(root: &FsPath, target: &FsPath) -> Result<(), AppError> {
+  let canonical_root = match std::fs::canonicalize(root) {
+    Ok(p) => p,
+    Err(_) => return Ok(()),
+  };
+  let mut cursor = target.to_path_buf();
+  loop {
+    if let Ok(canonical) = std::fs::canonicalize(&cursor) {
+      if !canonical.starts_with(&canonical_root) {
+        return Err(AppError::new("存储路径不合法"));
+      }
+      return Ok(());
+    }
+    if !cursor.pop() {
+      return Err(AppError::new("存储路径不合法"));
+    }
   }
 }
 
@@ -62,7 +102,7 @@ where
         .unwrap()
     })?;
 
-  if !utils::validate::validate_path(&raw_path) {
+  if !utils::validate::is_safe_relative_path(&raw_path) {
     return Err(
       Response::builder()
         .status(StatusCode::BAD_REQUEST)
@@ -73,18 +113,19 @@ where
 
   // 2. 分割 path: storage_path + relative_path
   let state = AppState::from_ref(state);
-  let conn = state.conn.lock().await;
-
   let (storage_path, path) = split_path(&raw_path);
 
-  let storage = db::storage::get_storage_by_path(&conn, &storage_path)
-    .context("存储不存在")
-    .map_err(|_| {
-      Response::builder()
-        .status(StatusCode::NOT_FOUND)
-        .body(Body::from("存储不存在"))
-        .unwrap()
-    })?;
+  let storage = {
+    let conn = state.conn.lock().await;
+    db::storage::get_storage_by_path(&conn, &storage_path)
+      .context("存储不存在")
+      .map_err(|_| {
+        Response::builder()
+          .status(StatusCode::NOT_FOUND)
+          .body(Body::from("存储不存在"))
+          .unwrap()
+      })?
+  };
 
   if storage.disabled {
     return Err(
@@ -95,9 +136,21 @@ where
     );
   }
 
-  // 3. 拼接真实路径
+  // 3. 拼接真实路径并校验不会通过符号链接越界
   let root_path = PathBuf::from(&storage.local_path);
-  let full_path = SafePath::new(root_path.clone().join(path.unwrap_or_default()));
+  let joined = match path {
+    Some(rel) if !rel.is_empty() => root_path.join(rel),
+    _ => root_path.clone(),
+  };
+  if ensure_within_root(&root_path, &joined).is_err() {
+    return Err(
+      Response::builder()
+        .status(StatusCode::BAD_REQUEST)
+        .body(Body::from("存储路径不合法"))
+        .unwrap(),
+    );
+  }
+  let full_path = SafePath::new(joined);
 
   Ok(StorageResolved {
     root: root_path,
@@ -147,5 +200,46 @@ where
       path: resolved.full,
       root: resolved.root,
     })
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn safe_join_blocks_absolute_and_traversal_paths() {
+    let base = SafePath::new(PathBuf::from("/tmp/storkitty-root"));
+    assert_eq!(
+      base.safe_join("hello.txt").unwrap(),
+      PathBuf::from("/tmp/storkitty-root/hello.txt")
+    );
+    assert_eq!(
+      base.safe_join("sub/你是谁?.pdf").unwrap(),
+      PathBuf::from("/tmp/storkitty-root/sub/你是谁?.pdf")
+    );
+    for bad in [
+      "",
+      "/",
+      "/etc/passwd",
+      "\\windows\\system32",
+      "..",
+      "../escape",
+      "a/../b",
+      "a/./b",
+      "a//b",
+    ] {
+      assert!(base.safe_join(bad).is_err(), "{bad:?} 应该被拒绝");
+    }
+  }
+
+  #[test]
+  fn ensure_within_root_allows_children_and_blocks_outside() {
+    let dir = std::env::temp_dir().join(format!("storkitty-root-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    assert!(ensure_within_root(&dir, &dir.join("sub/new.txt")).is_ok());
+    assert!(ensure_within_root(&dir, &std::env::temp_dir()).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }

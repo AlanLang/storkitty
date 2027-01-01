@@ -40,9 +40,14 @@ async fn generate_upload_token(
   State(state): State<AppState>,
   Json(dto): Json<GenerateUploadTokenDto>,
 ) -> Result<Json<GenerateUploadTokenResponse>, AppError> {
+  if !crate::backend::utils::validate::is_safe_relative_path(&dto.path) {
+    return Err(AppError::new("路径不合法"));
+  }
   let token = Uuid::new_v4().to_string();
 
-  state.upload_tokens.lock().await.insert(
+  let mut tokens = state.upload_tokens.lock().await;
+  tokens.retain(|_, entry| !entry.used && entry.created_at.elapsed().as_secs() <= 3600);
+  tokens.insert(
     token.clone(),
     UploadTokenEntry {
       path: dto.path,
@@ -53,6 +58,25 @@ async fn generate_upload_token(
   );
 
   Ok(Json(GenerateUploadTokenResponse { token }))
+}
+
+fn sanitize_host(raw: &str) -> &str {
+  if !raw.is_empty()
+    && raw
+      .bytes()
+      .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
+  {
+    raw
+  } else {
+    "localhost:3330"
+  }
+}
+
+fn sanitize_proto(raw: &str) -> &str {
+  match raw {
+    "https" => "https",
+    _ => "http",
+  }
 }
 
 async fn get_upload_script(
@@ -73,15 +97,25 @@ async fn get_upload_script(
   let script = match path {
     None => "#!/bin/bash\necho '错误: 上传链接已失效或已使用' >&2\nexit 1\n".to_string(),
     Some(path) => {
-      let host = headers
-        .get("host")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("localhost:3330");
-      let proto = headers
-        .get("x-forwarded-proto")
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("http");
-      let upload_url = format!("{}://{}/api/file/cli-upload/{}", proto, host, path);
+      let host = sanitize_host(
+        headers
+          .get("host")
+          .and_then(|h| h.to_str().ok())
+          .unwrap_or("localhost:3330"),
+      );
+      let proto = sanitize_proto(
+        headers
+          .get("x-forwarded-proto")
+          .and_then(|h| h.to_str().ok())
+          .unwrap_or("http"),
+      );
+      let encoded_path = path
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(|s| urlencoding::encode(s).into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+      let upload_url = format!("{}://{}/api/file/cli-upload/{}", proto, host, encoded_path);
 
       format!(
         r#"#!/bin/bash

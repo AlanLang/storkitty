@@ -11,6 +11,9 @@ use tokio::{
 
 use crate::backend::{error::AppError, extractor::storage::Storage, state::AppState, utils};
 
+/// 单个文件允许的最大分片数，防止恶意超大值触发内存分配 DoS
+const MAX_TOTAL_CHUNKS: usize = 100_000;
+
 #[axum::debug_handler(state = AppState)]
 pub async fn upload_file(
   Storage {
@@ -38,6 +41,10 @@ pub async fn upload_file(
     .and_then(|h| h.to_str().ok())
     .and_then(|s| s.parse().ok())
     .ok_or_else(|| AppError::new("Missing X-Total-Chunks header"))?;
+
+  if total_chunks == 0 || total_chunks > MAX_TOTAL_CHUNKS || chunk_index >= total_chunks {
+    return Err(AppError::new("分片参数不合法"));
+  }
 
   let filename_encoded = headers
     .get("X-Filename")
@@ -98,6 +105,26 @@ pub async fn upload_file(
   }
 
   if found_chunks.iter().all(|c| c.is_some()) {
+    // 原子创建合并锁文件，防止并发到达的多个分片同时合并并删除临时目录
+    let merge_lock_path = file_chunks_dir.join(".merging");
+    match OpenOptions::new()
+      .create_new(true)
+      .write(true)
+      .open(&merge_lock_path)
+      .await
+    {
+      Ok(_) => {}
+      Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+        return Ok(
+          Response::builder()
+            .status(StatusCode::OK)
+            .body(axum::body::Body::from(chunk_hash))
+            .unwrap_or_default(),
+        );
+      }
+      Err(err) => return Err(err.into()),
+    }
+
     let save_file_path = local_path.0.join(&filename);
     log::info!(
       "All chunks received, merging to {}",
@@ -131,12 +158,19 @@ pub async fn upload_file(
         match fs::hard_link(&output_path, &save_file_path).await {
           Ok(()) => (),
           Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_dir_all(&file_chunks_dir).await;
             return Ok((StatusCode::CONFLICT, "同名项目已存在，请重试").into_response());
           }
-          Err(error) => return Err(error.into()),
+          Err(error) => {
+            let _ = fs::remove_file(&merge_lock_path).await;
+            return Err(error.into());
+          }
         }
       } else {
-        fs::rename(&output_path, &save_file_path).await?;
+        if let Err(error) = fs::rename(&output_path, &save_file_path).await {
+          let _ = fs::remove_file(&merge_lock_path).await;
+          return Err(error.into());
+        }
       }
     }
 
@@ -171,8 +205,6 @@ pub async fn abort_file(
   }
   let file_chunks_dir = upload_chunks_dir(&root, &dto.file, dto.upload_id.as_deref())?;
   log::info!("Abort file: {}", file_chunks_dir.display());
-  // 等待 3 秒钟
-  tokio::time::sleep(tokio::time::Duration::from_millis(3000)).await;
   match fs::remove_dir_all(&file_chunks_dir).await {
     Ok(()) => Ok(()),
     Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

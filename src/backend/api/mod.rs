@@ -53,7 +53,6 @@ pub async fn start_server() -> anyhow::Result<()> {
           )
         }),
     )
-    .layer(axum::extract::DefaultBodyLimit::disable())
     .with_state(state);
 
   let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
@@ -109,6 +108,6 @@ fn create_api_router() -> Router<AppState> {
     )
     .route(
       "/file/cli-upload/{*path}",
-      routing::post(cli_upload::cli_upload),
+      routing::post(cli_upload::cli_upload).layer(axum::extract::DefaultBodyLimit::disable()),
     )
 }
