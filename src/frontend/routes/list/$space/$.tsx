@@ -1,9 +1,10 @@
 import { DirectoryUploadDialog } from "@/components/directory-upload-dialog";
 import { cloneFile } from "@/api/file/clone";
-import { generateUploadToken } from "@/api/file/upload-script";
 import { compressDirectory } from "@/api/file/compress";
 import { extractFile } from "@/api/file/extract";
-import type { FileInfo } from "@/api/file/list";
+import { type FileInfo, FileType } from "@/api/file/list";
+import { type SearchFileInfo, searchFiles } from "@/api/file/search";
+import { generateUploadToken } from "@/api/file/upload-script";
 import { MenuList, type MenuListProps } from "@/components/menu-list";
 import { TimeDisplay } from "@/components/time-display";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ import { TaskProvider, useFileUploadDialog } from "@/hooks/use-task";
 import { formatFileSize } from "@/lib/file";
 import { urlJoin } from "@/lib/urlJoin";
 import { cn } from "@/lib/utils";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
 import {
   Archive,
@@ -52,6 +53,7 @@ import {
   Eye,
   Check,
   FolderInput,
+  FolderSearch,
   SquareCheckBig,
   SquarePen,
   Timer,
@@ -136,9 +138,30 @@ function FilePage() {
   const [sortField, setSortField] = useState<SortField>("name");
   const [ascending, setAscending] = useState(true);
   const [search, setSearch] = useState("");
+  const [recursiveSearch, setRecursiveSearch] = useState(false);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const navigate = useNavigate();
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset search when navigating to another directory
-  useEffect(() => setSearch(""), [path]);
+  useEffect(() => {
+    setSearch("");
+    setDebouncedSearch("");
+  }, [path]);
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (!trimmed) {
+      setDebouncedSearch("");
+      return;
+    }
+    const tid = window.setTimeout(() => setDebouncedSearch(trimmed), 250);
+    return () => window.clearTimeout(tid);
+  }, [search]);
   const searchTerm = search.trim().toLowerCase();
+  const isRecursiveActive = recursiveSearch && debouncedSearch.length > 0;
+  const recursiveQuery = useQuery({
+    queryKey: ["file-search", path, debouncedSearch],
+    queryFn: () => searchFiles(path, debouncedSearch),
+    enabled: isRecursiveActive,
+  });
   const { openFileDialog, openFolderDialog } = useFileUploadDialog();
   const isMobile = useIsMobile();
   const list = useFileList({ path });
@@ -162,6 +185,9 @@ function FilePage() {
   const fileDelete = useFileDelete();
   const visibleFiles = files.filter(
     (f) => !fileDelete.isItemHidden(path, f.name),
+  );
+  const previewableFiles = visibleFiles.filter(
+    (f) => f.fileType === FileType.File,
   );
 
   const handleDelete = (items: FileInfo[]) => {
@@ -225,6 +251,10 @@ function FilePage() {
           <div className="border-b p-4 flex items-center h-18 shrink-0">
             <FileToolbar
               search={search}
+              recursiveSearch={recursiveSearch}
+              onToggleRecursiveSearch={() =>
+                setRecursiveSearch((prev) => !prev)
+              }
               sortField={sortField}
               ascending={ascending}
               onSort={(field) => {
@@ -258,21 +288,52 @@ function FilePage() {
           <FileDropZone className="flex-1 p-4 flex flex-col gap-4">
             <FileBreadcrumb />
             {list.isPlaceholderData && <FetchingDrawer />}
-            <FileList
-              searchTerm={searchTerm}
-              list={list}
-              allRawFiles={files}
-              visibleFiles={visibleFiles}
-              onDelete={handleDelete}
-              onRename={(file) => setOpen({ type: "rename", file })}
-              onEdit={(file) => setOpen({ type: "edit", file })}
-              onPreview={(file) => setOpen({ type: "preview", file })}
-              onClone={(file) => {
-                if (cloning.current) return;
-                cloning.current = true;
-                cloneFileMutation({ path, fileName: file.name });
-              }}
-            />
+            {isRecursiveActive ? (
+              <RecursiveSearchList
+                basePath={path}
+                space={space}
+                baseSplat={_splat ?? ""}
+                isLoading={recursiveQuery.isLoading}
+                isError={recursiveQuery.isError}
+                results={recursiveQuery.data?.files ?? []}
+                truncated={recursiveQuery.data?.truncated ?? false}
+                onOpenFolder={(splat) =>
+                  navigate({
+                    to: "/list/$space/$",
+                    params: { space, _splat: splat },
+                  })
+                }
+                onPreviewFile={(item, targetPath) =>
+                  setOpen({
+                    type: "preview",
+                    targetPath,
+                    file: {
+                      name: item.name,
+                      fileType: item.fileType,
+                      size: item.size,
+                      items: null,
+                      modified: item.modified,
+                    },
+                  })
+                }
+              />
+            ) : (
+              <FileList
+                searchTerm={searchTerm}
+                list={list}
+                allRawFiles={files}
+                visibleFiles={visibleFiles}
+                onDelete={handleDelete}
+                onRename={(file) => setOpen({ type: "rename", file })}
+                onEdit={(file) => setOpen({ type: "edit", file })}
+                onPreview={(file) => setOpen({ type: "preview", file })}
+                onClone={(file) => {
+                  if (cloning.current) return;
+                  cloning.current = true;
+                  cloneFileMutation({ path, fileName: file.name });
+                }}
+              />
+            )}
           </FileDropZone>
         </SidebarInset>
       </ListContextMenu>
@@ -285,9 +346,13 @@ function FilePage() {
       )}
       <ListDialog
         path={path}
+        previewFiles={previewableFiles}
         open={open}
         onCancel={() => setOpen(null)}
-        onEdit={(file) => setOpen({ type: "edit", file })}
+        onEdit={(file, targetPath) =>
+          setOpen({ type: "edit", file, targetPath })
+        }
+        onPreviewChange={(file) => setOpen({ type: "preview", file })}
         onFinish={() => {
           setOpen(null);
           queryClient.invalidateQueries({
@@ -362,6 +427,8 @@ interface FileToolbarProps {
   onRefresh: () => void;
   onSelectAll?: () => void;
   search: string;
+  recursiveSearch: boolean;
+  onToggleRecursiveSearch: () => void;
   onSearchChange: (value: string) => void;
   onOpenFileUpload: () => void;
   onOpenFolderUpload: () => void;
@@ -378,26 +445,48 @@ function FileToolbar(props: FileToolbarProps) {
     <div className="w-full flex items-center justify-between gap-4">
       <div className="flex-1 flex items-center gap-2">
         <SidebarTrigger />
-        <div className="relative min-w-0 flex-1">
-          <Input
-            aria-label="搜索当前目录"
-            placeholder="搜索文件"
-            className="w-full pr-9"
-            value={props.search}
-            onChange={(event) => props.onSearchChange(event.target.value)}
-          />
-          {props.search && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="清空搜索"
-              className="absolute right-0 top-0 size-9"
-              onClick={() => props.onSearchChange("")}
-            >
-              <X />
-            </Button>
-          )}
+        <div className="relative min-w-0 flex-1 flex items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <Input
+              aria-label={
+                props.recursiveSearch ? "递归搜索子目录" : "搜索当前目录"
+              }
+              placeholder={
+                props.recursiveSearch ? "搜索当前目录及子目录" : "搜索文件"
+              }
+              className="w-full pr-9"
+              value={props.search}
+              onChange={(event) => props.onSearchChange(event.target.value)}
+            />
+            {props.search && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="清空搜索"
+                className="absolute right-0 top-0 size-9"
+                onClick={() => props.onSearchChange("")}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant={props.recursiveSearch ? "secondary" : "outline"}
+            size="icon"
+            title={
+              props.recursiveSearch
+                ? "已开启子目录递归搜索（点击切换）"
+                : "仅搜索当前目录（点击包含子目录）"
+            }
+            aria-label="切换包含子目录搜索"
+            aria-pressed={props.recursiveSearch}
+            className="shrink-0"
+            onClick={props.onToggleRecursiveSearch}
+          >
+            <FolderSearch className="size-4" />
+          </Button>
         </div>
       </div>
       <div className="flex items-center gap-2">
@@ -1104,5 +1193,128 @@ function FileListItem({
         </div>
       </li>
     </MenuList>
+  );
+}
+
+function RecursiveSearchList({
+  basePath,
+  baseSplat,
+  isLoading,
+  isError,
+  results,
+  truncated,
+  onOpenFolder,
+  onPreviewFile,
+}: {
+  basePath: string;
+  space: string;
+  baseSplat: string;
+  isLoading: boolean;
+  isError: boolean;
+  results: SearchFileInfo[];
+  truncated: boolean;
+  onOpenFolder: (splat: string) => void;
+  onPreviewFile: (item: SearchFileInfo, targetPath: string) => void;
+}) {
+  if (isLoading) {
+    return (
+      <div className="divide-y divide-border">
+        {Array.from({ length: 4 }, (_, index) => index + 1).map((step) => (
+          <div key={step} className="flex items-center p-3 gap-3">
+            <Skeleton className="w-8 h-8 rounded bg-muted" />
+            <div className="space-y-2 w-full">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <output className="block py-12 text-center text-destructive">
+        搜索失败，请稍后重试
+      </output>
+    );
+  }
+
+  if (results.length === 0) {
+    return (
+      <output className="block py-12 text-center text-muted-foreground">
+        在当前目录及子目录中未找到匹配项
+      </output>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="text-xs text-muted-foreground px-1">
+        找到 {results.length} 个匹配项
+        {truncated ? "（结果过多，仅展示前 100 条）" : ""}
+      </div>
+      <ul className="border rounded-md overflow-hidden divide-y divide-border">
+        {results.map((item) => {
+          const key = `${item.parentPath}/${item.name}`;
+          const targetDir = item.parentPath
+            ? urlJoin(basePath, item.parentPath)
+            : basePath;
+          const folderSplat = [baseSplat, item.parentPath, item.name]
+            .filter(Boolean)
+            .join("/");
+          const parentSplat = [baseSplat, item.parentPath]
+            .filter(Boolean)
+            .join("/");
+
+          return (
+            <li
+              key={key}
+              className="flex items-center justify-between p-3 hover:bg-muted/50 gap-3"
+            >
+              <button
+                type="button"
+                className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                onClick={() => {
+                  if (item.fileType === FileType.Folder) {
+                    onOpenFolder(folderSplat);
+                  } else {
+                    onPreviewFile(item, targetDir);
+                  }
+                }}
+              >
+                <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded bg-muted">
+                  <FileIcon fileInfo={item} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium truncate">{item.name}</p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {item.parentPath ? `./${item.parentPath}` : "当前目录"}
+                    {item.fileType === FileType.File && item.size != null
+                      ? ` · ${formatFileSize(item.size)}`
+                      : ""}
+                  </p>
+                </div>
+              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                {item.parentPath && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onOpenFolder(parentSplat)}
+                  >
+                    定位目录
+                  </Button>
+                )}
+                <div className="text-xs text-muted-foreground">
+                  <TimeDisplay timeString={item.modified} />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

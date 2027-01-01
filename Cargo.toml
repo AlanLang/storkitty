@@ -35,3 +35,6 @@ uuid = { version = "1.11.0", features = ["v4", "v5"] }
 walkdir = "2.5"
 webauthn-rs = { version = "0.5.3", features = ["danger-credential-internals", "conditional-ui"] }
 zip = "6.0.0"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

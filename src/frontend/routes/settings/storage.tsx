@@ -1,5 +1,5 @@
 import type { Storage } from "@/api/storage";
-import { getStorageList } from "@/api/storage";
+import { getStorageList, getStorageStats } from "@/api/storage";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useQuery } from "@tanstack/react-query";
@@ -27,6 +27,13 @@ function RouteComponent() {
     queryKey: ["storageList"],
     queryFn: getStorageList,
   });
+
+  const { data: statsList = [] } = useQuery({
+    queryKey: ["storageStats"],
+    queryFn: getStorageStats,
+    staleTime: 60_000,
+  });
+  const statsById = new Map(statsList.map((s) => [s.id, s]));
 
   if (editingStorage !== null) {
     return (
@@ -92,6 +99,7 @@ function RouteComponent() {
             <StorageItem
               key={item.id}
               storage={item}
+              stats={statsById.get(item.id)}
               onClick={() => setEditingStorage(item)}
             />
           ))}

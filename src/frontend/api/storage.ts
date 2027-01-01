@@ -63,6 +63,18 @@ export function disableStorage(id: number) {
   return http.post(`storage/disable/${id}`).json<void>();
 }
 
+export interface StorageStats {
+  id: number;
+  path: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes: number;
+}
+
+export function getStorageStats() {
+  return http.get("storage/stats").json<StorageStats[]>();
+}
+
 export function enableStorage(id: number) {
   return http.post(`storage/enable/${id}`).json<void>();
 }

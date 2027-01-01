@@ -2543,6 +2543,7 @@ dependencies = [
  "hex",
  "jsonwebtoken",
  "lazy_static",
+ "libc",
  "log",
  "regex",
  "reqwest",

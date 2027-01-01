@@ -6,6 +6,7 @@ mod extract;
 mod list;
 mod move_file;
 mod rename;
+mod search;
 mod upload;
 use axum::{
   Router,
@@ -34,6 +35,7 @@ pub fn create_file_router() -> Router<AppState> {
     )
     .route("/abort/{*path}", post(upload::abort_file))
     .route("/list/{*path}", get(list::list_files))
+    .route("/search/{*path}", get(search::search_files))
     .route("/copy", post(move_file::copy_file))
     .route("/move", post(move_file::move_file))
     .route("/extract/{*path}", post(extract::extract_file))

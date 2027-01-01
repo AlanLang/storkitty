@@ -15,6 +15,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ChevronLeft,
+  ChevronRight,
   CloudDownload,
   FileQuestion,
   Loader2,
@@ -24,7 +26,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { downloadFile } from "../utils/downloadFile";
 import { DIALOG_CONTENT_CLASSNAME } from "./constant";
 import { FileIcon } from "./file-icon";
@@ -42,17 +44,21 @@ export function createPreviewUrl(path: string, fileName: string) {
 interface FilePreviewDialogProps {
   path: string;
   file: FileInfo | null;
+  files?: FileInfo[];
   isOpen: boolean;
   onCancel: () => void;
   onEdit: (file: FileInfo) => void;
+  onSelectFile?: (file: FileInfo) => void;
 }
 
 export function FilePreviewDialog({
   path,
   file,
+  files = [],
   isOpen,
   onCancel,
   onEdit,
+  onSelectFile,
 }: FilePreviewDialogProps) {
   const [isMaximized, setIsMaximized] = useState(false);
   const [frameLoaded, setFrameLoaded] = useState(false);
@@ -62,6 +68,33 @@ export function FilePreviewDialog({
   const openUrl = createPreviewUrl(path, fileName);
   // 后端对预览内容设置了长缓存，带上修改时间，文件变更后不会看到旧内容
   const frameUrl = `${openUrl}?v=${encodeURIComponent(file?.modified ?? "")}`;
+
+  const currentIndex = file
+    ? files.findIndex((item) => item.name === file.name)
+    : -1;
+  const prevFile = currentIndex > 0 ? files[currentIndex - 1] : null;
+  const nextFile =
+    currentIndex >= 0 && currentIndex < files.length - 1
+      ? files[currentIndex + 1]
+      : null;
+
+  useEffect(() => {
+    if (!isOpen || !onSelectFile) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "ArrowLeft" && prevFile) {
+        event.preventDefault();
+        setFrameLoaded(false);
+        onSelectFile(prevFile);
+      } else if (event.key === "ArrowRight" && nextFile) {
+        event.preventDefault();
+        setFrameLoaded(false);
+        onSelectFile(nextFile);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, prevFile, nextFile, onSelectFile]);
 
   // 先用 HEAD 探测后端能否预览该文件（不支持的类型会返回错误），再决定是否加载 iframe
   const { data: previewable, isLoading } = useQuery({
@@ -110,6 +143,35 @@ export function FilePreviewDialog({
           </DialogTitle>
           <DialogDescription className="sr-only">文件预览</DialogDescription>
           <div className="flex items-center gap-1 shrink-0">
+            {currentIndex >= 0 && files.length > 1 && onSelectFile && (
+              <div className="flex items-center gap-0.5 mr-1">
+                <HeaderButton
+                  label="上一个 (←)"
+                  disabled={!prevFile}
+                  onClick={() => {
+                    if (!prevFile) return;
+                    setFrameLoaded(false);
+                    onSelectFile(prevFile);
+                  }}
+                >
+                  <ChevronLeft />
+                </HeaderButton>
+                <span className="text-xs text-muted-foreground tabular-nums px-1">
+                  {currentIndex + 1} / {files.length}
+                </span>
+                <HeaderButton
+                  label="下一个 (→)"
+                  disabled={!nextFile}
+                  onClick={() => {
+                    if (!nextFile) return;
+                    setFrameLoaded(false);
+                    onSelectFile(nextFile);
+                  }}
+                >
+                  <ChevronRight />
+                </HeaderButton>
+              </div>
+            )}
             <HeaderButton
               label="编辑"
               onClick={() => file && onEdit(file)}

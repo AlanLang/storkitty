@@ -162,7 +162,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
         const preparedNested: PreparedUpload[] = [];
         if (nestedItems.length > 0) {
           const topDirs = new Set(
-            nestedItems.map((item) => item.relativeDir!.split("/")[0]),
+            nestedItems.map((item) => (item.relativeDir ?? "").split("/")[0]),
           );
           const conflictingDirs = [...topDirs].filter((d) => occupied.has(d));
           let dirChoice: UploadConflictChoice = "replace";
@@ -185,7 +185,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
             }
           }
           for (const item of nestedItems) {
-            const rel = item.relativeDir!;
+            const rel = item.relativeDir ?? "";
             const [top, ...rest] = rel.split("/");
             const isConflicting = conflictingDirs.includes(top);
             if (isConflicting && dirChoice === "skip") continue;

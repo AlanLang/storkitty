@@ -9,6 +9,7 @@ import { RemoteDownloadDialog } from "./remote-download-dialog";
 
 export interface ListDialogProps {
   path: string;
+  previewFiles?: FileInfo[];
   open: {
     type:
       | "rename"
@@ -18,26 +19,31 @@ export interface ListDialogProps {
       | "preview"
       | "remote-download";
     file: FileInfo | null;
+    targetPath?: string;
     defaultName?: string;
   } | null;
   onCancel: () => void;
   onFinish: () => void;
-  onEdit: (file: FileInfo) => void;
+  onEdit: (file: FileInfo, targetPath?: string) => void;
+  onPreviewChange?: (file: FileInfo) => void;
 }
 
 export function ListDialog({
   path,
+  previewFiles,
   open,
   onCancel,
   onFinish,
   onEdit,
+  onPreviewChange,
 }: ListDialogProps) {
   const file = open?.file;
+  const effectivePath = open?.targetPath ?? path;
 
   return (
     <>
       <FileRenameDialog
-        path={path}
+        path={effectivePath}
         name={file?.name ?? ""}
         isOpen={open?.type === "rename" && file?.fileType === FileType.File}
         onCancel={onCancel}
@@ -45,7 +51,7 @@ export function ListDialog({
       />
 
       <FolderRenameDialog
-        path={path}
+        path={effectivePath}
         name={file?.name ?? ""}
         isOpen={open?.type === "rename" && file?.fileType === FileType.Folder}
         onCancel={onCancel}
@@ -69,8 +75,8 @@ export function ListDialog({
 
       {open?.type === "edit" && file?.fileType === FileType.File && (
         <FileEditDialog
-          key={`${path}/${file.name}`}
-          path={path}
+          key={`${effectivePath}/${file.name}`}
+          path={effectivePath}
           fileName={file.name}
           isOpen
           onCancel={onCancel}
@@ -79,11 +85,13 @@ export function ListDialog({
       )}
 
       <FilePreviewDialog
-        path={path}
+        path={effectivePath}
         file={file ?? null}
+        files={open?.targetPath ? [] : previewFiles}
         isOpen={open?.type === "preview" && file?.fileType === FileType.File}
         onCancel={onCancel}
-        onEdit={onEdit}
+        onEdit={(targetFile) => onEdit(targetFile, open?.targetPath)}
+        onSelectFile={onPreviewChange}
       />
 
       <RemoteDownloadDialog

@@ -1,3 +1,4 @@
+import { getStorageStats } from "@/api/storage";
 import { Button } from "@/components/ui/button";
 import {
   Sidebar,
@@ -6,6 +7,8 @@ import {
 } from "@/components/ui/sidebar";
 import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp } from "@/hooks/use-app";
+import { formatFileSize } from "@/lib/file";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { Folder, HardDrive } from "lucide-react";
 import { NavUser } from "./nav-user";
@@ -15,6 +18,16 @@ export function FileListSidebar() {
   const navigate = useNavigate();
   const { space } = useParams({ from: "/list/$space/$" });
   const version = appInfo.version;
+  const { data: stats = [] } = useQuery({
+    queryKey: ["storageStats"],
+    queryFn: getStorageStats,
+    staleTime: 60_000,
+  });
+  const activeStats = stats.find((s) => s.path === space);
+  const usedPercent =
+    activeStats && activeStats.totalBytes > 0
+      ? Math.min(100, (activeStats.usedBytes / activeStats.totalBytes) * 100)
+      : 0;
 
   return (
     <Sidebar collapsible="offcanvas" className="z-0">
@@ -64,7 +77,25 @@ export function FileListSidebar() {
         })}
       </SidebarContent>
 
-      <SidebarFooter className="border-t">
+      <SidebarFooter className="border-t space-y-2">
+        {activeStats && activeStats.totalBytes > 0 && (
+          <div className="px-2 pt-2 space-y-1.5">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>磁盘空间</span>
+              <span className="tabular-nums">{usedPercent.toFixed(0)}%</span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full rounded-full bg-primary transition-all"
+                style={{ width: `${usedPercent}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              已用 {formatFileSize(activeStats.usedBytes)} / 共{" "}
+              {formatFileSize(activeStats.totalBytes)}
+            </p>
+          </div>
+        )}
         {appInfo.user && <NavUser user={appInfo.user} />}
       </SidebarFooter>
     </Sidebar>
