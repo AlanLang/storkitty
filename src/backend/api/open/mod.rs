@@ -5,9 +5,11 @@ mod previewable;
 
 use crate::backend::{error::AppError, extractor::storage::StoragePath};
 use anyhow::Context;
+use axum::http::HeaderMap;
 
 pub async fn file_open(
   StoragePath(path): StoragePath,
+  headers: HeaderMap,
 ) -> Result<axum::response::Response, AppError> {
   let file_path = path.get_path();
 
@@ -38,7 +40,7 @@ pub async fn file_open(
 
   // 检查是否为可预览的文件类型（图片、PDF 等）
   if let Some(mime_type) = previewable::get_previewable_mime_type(&extension) {
-    return previewable::open_previewable_file(&file_path, mime_type).await;
+    return previewable::open_previewable_file(&file_path, mime_type, &headers).await;
   }
 
   // 其他不支持在浏览器中直接预览的文件类型

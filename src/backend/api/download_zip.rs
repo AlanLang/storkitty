@@ -159,30 +159,14 @@ pub async fn download_zip(
   let response = Response::builder()
     .status(StatusCode::OK)
     .header("Content-Type", "application/zip")
-    .header(CONTENT_DISPOSITION, content_disposition(&zip_name))
+    .header(
+      CONTENT_DISPOSITION,
+      crate::backend::utils::http_file::content_disposition("attachment", &zip_name),
+    )
     .header("Cache-Control", "no-cache")
     .body(Body::from_stream(stream))
     .context("Failed to build response")?;
   Ok(response)
-}
-
-/// 同时给出 ASCII 的 filename 和 UTF-8 的 filename*，中文文件名在各浏览器都能正确显示
-fn content_disposition(file_name: &str) -> String {
-  let fallback: String = file_name
-    .chars()
-    .map(|c| {
-      if c.is_ascii() && !c.is_ascii_control() && c != '"' && c != '\\' {
-        c
-      } else {
-        '_'
-      }
-    })
-    .collect();
-  format!(
-    "attachment; filename=\"{}\"; filename*=UTF-8''{}",
-    fallback,
-    urlencoding::encode(file_name)
-  )
 }
 
 fn zip_err(e: zip::result::ZipError) -> io::Error {
