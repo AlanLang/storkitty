@@ -3,7 +3,13 @@ import type {
   Storage,
   UpdateStorageDto,
 } from "@/api/storage";
-import { createStorage, deleteStorage, updateStorage } from "@/api/storage";
+import {
+  createStorage,
+  deleteStorage,
+  disableStorage,
+  enableStorage,
+  updateStorage,
+} from "@/api/storage";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,9 +30,19 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, Loader2Icon, TrashIcon } from "lucide-react";
+import { HTTPError } from "ky";
+import { ArrowLeftIcon, Loader2Icon, PowerIcon, TrashIcon } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
+import { toast } from "sonner";
+
+async function extractError(error: unknown, fallback: string) {
+  if (error instanceof HTTPError) {
+    const text = await error.response.text().catch(() => "");
+    return text || fallback;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
 
 interface StorageEditProps {
   storage: Storage | null;
@@ -42,6 +58,7 @@ interface FormValues {
   maxFileSize: number;
   allowExtensions: string;
   blockExtensions: string;
+  sortIndex: number;
 }
 
 export function StorageEdit({ storage, onClose }: StorageEditProps) {
@@ -59,14 +76,24 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
       maxFileSize: storage?.maxFileSize ?? 0,
       allowExtensions: storage?.allowExtensions ?? "",
       blockExtensions: storage?.blockExtensions ?? "",
+      sortIndex: storage?.sortIndex ?? 0,
     },
   });
+
+  const invalidateStorageQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ["storageList"] });
+    queryClient.invalidateQueries({ queryKey: ["app", "info"] });
+  };
 
   const createMutation = useMutation({
     mutationFn: (data: CreateStorageDto) => createStorage(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["storageList"] });
+      invalidateStorageQueries();
+      toast.success("存储已创建");
       onClose();
+    },
+    onError: async (error) => {
+      toast.error(await extractError(error, "创建存储失败"));
     },
   });
 
@@ -76,8 +103,12 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
       return updateStorage(storage.id, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["storageList"] });
+      invalidateStorageQueries();
+      toast.success("存储配置已保存");
       onClose();
+    },
+    onError: async (error) => {
+      toast.error(await extractError(error, "保存存储失败"));
     },
   });
 
@@ -87,8 +118,29 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
       return deleteStorage(storage.id);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["storageList"] });
+      invalidateStorageQueries();
+      toast.success("存储已删除");
       onClose();
+    },
+    onError: async (error) => {
+      toast.error(await extractError(error, "删除存储失败"));
+    },
+  });
+
+  const toggleDisabledMutation = useMutation({
+    mutationFn: () => {
+      if (!storage) throw new Error("Storage not found");
+      return storage.disabled
+        ? enableStorage(storage.id)
+        : disableStorage(storage.id);
+    },
+    onSuccess: () => {
+      invalidateStorageQueries();
+      toast.success(storage?.disabled ? "存储已启用" : "存储已禁用");
+      onClose();
+    },
+    onError: async (error) => {
+      toast.error(await extractError(error, "切换存储状态失败"));
     },
   });
 
@@ -102,6 +154,10 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
         localPath: values.localPath,
         icon: values.icon,
         kind: values.kind,
+        maxFileSize: values.maxFileSize,
+        allowExtensions: values.allowExtensions,
+        blockExtensions: values.blockExtensions,
+        sortIndex: values.sortIndex,
       });
     } else {
       createMutation.mutate({
@@ -113,7 +169,7 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
         maxFileSize: values.maxFileSize,
         allowExtensions: values.allowExtensions,
         blockExtensions: values.blockExtensions,
-        sortIndex: 0,
+        sortIndex: values.sortIndex,
       });
     }
   };
@@ -197,86 +253,127 @@ export function StorageEdit({ storage, onClose }: StorageEditProps) {
             )}
           />
 
-          {!isEditing && (
-            <>
-              <FormField
-                control={form.control}
-                name="maxFileSize"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>最大文件大小 (字节)</FormLabel>
-                    <FormControl>
-                      <Input
-                        type="number"
-                        placeholder="0"
-                        {...field}
-                        onChange={(e) => field.onChange(Number(e.target.value))}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      0 表示不限制，例如 104857600 = 100MB
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField
+              control={form.control}
+              name="icon"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>图标 (Emoji)</FormLabel>
+                  <FormControl>
+                    <Input placeholder="📁" {...field} />
+                  </FormControl>
+                  <FormDescription>侧边栏展示的可选图标</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
-              <FormField
-                control={form.control}
-                name="allowExtensions"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>允许的扩展名</FormLabel>
-                    <FormControl>
-                      <Input placeholder="jpg,png,pdf" {...field} />
-                    </FormControl>
-                    <FormDescription>
-                      用逗号分隔，留空表示允许所有类型
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+            <FormField
+              control={form.control}
+              name="sortIndex"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>排序权重</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      placeholder="0"
+                      {...field}
+                      onChange={(e) => field.onChange(Number(e.target.value))}
+                    />
+                  </FormControl>
+                  <FormDescription>数值越小越靠前展示</FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </div>
 
-              <FormField
-                control={form.control}
-                name="blockExtensions"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>禁止的扩展名</FormLabel>
-                    <FormControl>
-                      <Input placeholder="exe,bat,sh" {...field} />
-                    </FormControl>
-                    <FormDescription>
-                      用逗号分隔，这些类型的文件将被拒绝上传
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </>
-          )}
+          <FormField
+            control={form.control}
+            name="maxFileSize"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>最大文件大小 (字节)</FormLabel>
+                <FormControl>
+                  <Input
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    {...field}
+                    onChange={(e) => field.onChange(Number(e.target.value))}
+                  />
+                </FormControl>
+                <FormDescription>
+                  0 表示不限制，例如 104857600 = 100MB
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-          {/* Error display */}
-          {(createMutation.error || updateMutation.error) && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-              {(createMutation.error || updateMutation.error)?.message ||
-                "操作失败，请重试"}
-            </div>
-          )}
+          <FormField
+            control={form.control}
+            name="allowExtensions"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>允许的扩展名</FormLabel>
+                <FormControl>
+                  <Input placeholder="jpg,png,pdf" {...field} />
+                </FormControl>
+                <FormDescription>
+                  用逗号分隔，留空表示允许所有类型
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+
+          <FormField
+            control={form.control}
+            name="blockExtensions"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>禁止的扩展名</FormLabel>
+                <FormControl>
+                  <Input placeholder="exe,bat,sh" {...field} />
+                </FormControl>
+                <FormDescription>
+                  用逗号分隔，这些类型的文件将被拒绝上传
+                </FormDescription>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
           {/* Actions */}
           <div className="flex items-center justify-between pt-4">
-            <div>
+            <div className="flex items-center gap-2">
               {isEditing && (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => setDeleteDialogOpen(true)}
-                >
-                  <TrashIcon className="size-4" />
-                  删除存储
-                </Button>
+                <>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    onClick={() => setDeleteDialogOpen(true)}
+                  >
+                    <TrashIcon className="size-4" />
+                    删除存储
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={toggleDisabledMutation.isPending}
+                    onClick={() => toggleDisabledMutation.mutate()}
+                  >
+                    {toggleDisabledMutation.isPending ? (
+                      <Loader2Icon className="size-4 animate-spin" />
+                    ) : (
+                      <PowerIcon className="size-4" />
+                    )}
+                    {storage?.disabled ? "启用存储" : "禁用存储"}
+                  </Button>
+                </>
               )}
             </div>
             <div className="flex items-center gap-3">

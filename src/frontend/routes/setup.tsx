@@ -34,10 +34,12 @@ import {
 } from "@react-spring/web";
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Navigate, useNavigate } from "@tanstack/react-router";
+import { HTTPError } from "ky";
 import { ChevronLeft, Loader } from "lucide-react";
 import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import useMeasure from "react-use-measure";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/setup")({
   component: RouteComponent,
@@ -96,7 +98,17 @@ function SetupForm() {
     mutationFn: setup,
     onSuccess: () => {
       setInitialed();
+      toast.success("初始化完成，请登录");
       navigate({ to: "/login" });
+    },
+    onError: async (error: unknown) => {
+      if (error instanceof HTTPError) {
+        const msg =
+          (await error.response.text().catch(() => "")) || "初始化失败";
+        toast.error(msg);
+      } else {
+        toast.error("初始化失败，请检查配置后重试");
+      }
     },
   });
 

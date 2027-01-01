@@ -34,3 +34,7 @@ export const cancelRemoteDownload = async (path: string, id: string) => {
 export const clearRemoteDownloads = async () => {
   await http.post("remote_download/clear");
 };
+
+export const retryRemoteDownload = async (id: string) => {
+  await http.post(`remote_download/retry/${id}`);
+};

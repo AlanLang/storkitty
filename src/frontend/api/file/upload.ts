@@ -109,6 +109,7 @@ function uploadChunk(
     );
     xhr.setRequestHeader("X-Chunk-Index", String(chunk));
     xhr.setRequestHeader("X-Total-Chunks", String(totalChunks));
+    xhr.setRequestHeader("X-File-Size", String(file.size));
     xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.upload.onprogress = (event) => {
@@ -121,7 +122,13 @@ function uploadChunk(
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve();
-      else reject(new Error(`Upload failed with status ${xhr.status}`));
+      else
+        reject(
+          new Error(
+            xhr.responseText?.trim() ||
+              `Upload failed with status ${xhr.status}`,
+          ),
+        );
     };
     xhr.onerror = () => reject(new Error("Network error"));
     xhr.onabort = () => reject(new Error("Upload aborted"));

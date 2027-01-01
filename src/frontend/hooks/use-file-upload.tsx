@@ -30,6 +30,7 @@ interface UploadFileTask extends PreparedUpload {
   status: "completed" | "failed" | "in_progress";
   percent: number;
   uploaded: number;
+  error?: string;
 }
 
 export function useFileUpload(options: UseFileUploadOptions) {
@@ -54,8 +55,13 @@ export function useFileUpload(options: UseFileUploadOptions) {
           status: progress.percent === 1 ? "completed" : "in_progress",
           percent: progress.percent,
           uploaded: progress.transferredBytes,
+          error: undefined,
         }),
-      () => updateTask(task.id, { status: "failed" }),
+      (error) =>
+        updateTask(task.id, {
+          status: "failed",
+          error: error instanceof Error ? error.message : "上传失败",
+        }),
     );
   };
 

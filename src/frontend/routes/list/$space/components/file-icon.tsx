@@ -33,7 +33,10 @@ export function FileIcon({
     return <FileImage className={cn(baseClass, "text-red-400")} />;
   }
 
-  if (fileExtensions.text.some((extension) => fileName.endsWith(extension))) {
+  if (
+    fileExtensions.text.some((extension) => fileName.endsWith(extension)) ||
+    fileExtensions.document.some((extension) => fileName.endsWith(extension))
+  ) {
     return <FileText className={cn(baseClass, "text-blue-400")} />;
   }
 
@@ -74,36 +77,18 @@ export const fileExtensions = {
     ".aac",
     ".m4a",
     ".m4v",
+    ".m4p",
     ".mov",
     ".avi",
     ".mkv",
     ".webm",
     ".mpg",
     ".mpeg",
-    ".m4p",
-    ".m4v",
-    ".mov",
-    ".avi",
-    ".mkv",
-    ".webm",
   ],
   markdown: [".md", ".markdown"],
   excalidraw: [".excalidraw"],
-  text: [
-    ".txt",
-    ".log",
-    ".markdown",
-    ".rst",
-    ".org",
-    ".tex",
-    ".pdf",
-    ".doc",
-    ".docx",
-    ".xls",
-    ".xlsx",
-    ".ppt",
-    ".pptx",
-  ],
+  document: [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"],
+  text: [".txt", ".log", ".markdown", ".rst", ".org", ".tex", ".csv"],
   code: [
     ".py",
     ".js",
@@ -111,6 +96,7 @@ export const fileExtensions = {
     ".jsx",
     ".tsx",
     ".html",
+    ".htm",
     ".css",
     ".scss",
     ".less",
@@ -121,20 +107,16 @@ export const fileExtensions = {
     ".toml",
     ".ini",
     ".conf",
-    ".log",
     ".md",
-    ".markdown",
-    ".rst",
-    ".org",
-    ".tex",
-    ".pdf",
-    ".doc",
-    ".docx",
-    ".xls",
-    ".xlsx",
-    ".ppt",
-    ".pptx",
     ".rs",
+    ".go",
+    ".java",
+    ".c",
+    ".cpp",
+    ".h",
+    ".sh",
+    ".sql",
     ".mermaid",
+    ".d2",
   ],
 };

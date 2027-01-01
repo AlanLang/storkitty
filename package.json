@@ -1,5 +1,5 @@
 {
-  "name": "alan-demo-test",
+  "name": "storkitty",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -7,7 +7,8 @@
     "build": "NODE_ENV=production rsbuild build",
     "build:rsdoctor": "RSDOCTOR=true rsbuild build",
     "check": "biome check --write",
-    "dev": "rsbuild dev --open && cargo run",
+    "dev": "rsbuild dev --open",
+    "dev:backend": "cargo run",
     "format": "biome format --write",
     "preview": "rsbuild preview",
     "prepare": "husky"

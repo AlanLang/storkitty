@@ -196,7 +196,7 @@ function FilePage() {
       const scriptUrl = `${window.location.origin}/api/upload-script/${token}`;
       const command = `bash <(curl -s "${scriptUrl}")`;
       await writeTextIntoClipboard(command);
-      toast.success("上传命令已复制，1小时内有效，仅限一次上传");
+      toast.success("上传命令已复制，1小时内有效，支持多文件上传");
     } catch {
       toast.error("复制失败");
     }
@@ -1061,7 +1061,7 @@ function FileListItem({
                 <p className="text-xs text-muted-foreground">
                   {file.fileType === "folder"
                     ? `${file.items || 0} 项目`
-                    : file.size
+                    : file.size != null
                       ? formatFileSize(file.size)
                       : "未知大小"}
                 </p>

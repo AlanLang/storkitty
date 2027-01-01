@@ -30,24 +30,39 @@ import {
   Trash2,
   XIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { FileUploader } from "@/api/file/upload";
 import {
   cancelRemoteDownload,
   clearRemoteDownloads,
   getRemoteDownloadList,
+  retryRemoteDownload,
 } from "@/api/remote-download";
 import { QUERY_KEY } from "@/hooks/use-file-list";
 import { formatFileSize } from "@/lib/file";
 import { urlJoin } from "@/lib/urlJoin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
-import { usePrevious } from "node_modules/@tanstack/react-router/dist/esm/utils";
 import { toast } from "sonner";
 import { type PreparedUpload, useFileUpload } from "./use-file-upload";
 import { useIsMobile } from "./use-mobile";
 import { useWindowSize } from "./use-window-size";
+
+function usePrevious<T>(value: T): T | undefined {
+  const ref = useRef<T | undefined>(undefined);
+  useEffect(() => {
+    ref.current = value;
+  }, [value]);
+  return ref.current;
+}
 
 export function useTaskDrawer() {
   return useContext(DrawerContext);
@@ -370,15 +385,18 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                     <BrushCleaning />
                   </Button>
 
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 rounded-full"
-                    disabled={checking}
-                    onClick={openFileDialog}
-                  >
-                    <Plus className="size-4" />
-                  </Button>
+                  {open === "upload-file" && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 rounded-full"
+                      aria-label="添加上传文件"
+                      disabled={checking}
+                      onClick={openFileDialog}
+                    >
+                      <Plus className="size-4" />
+                    </Button>
+                  )}
 
                   <Button
                     variant="ghost"
@@ -447,7 +465,12 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                               </span>
                             )}
                             {upload.status === "failed" && (
-                              <span className="text-xs text-red-500">失败</span>
+                              <span
+                                className="text-xs text-red-500 truncate max-w-80"
+                                title={upload.error}
+                              >
+                                失败{upload.error ? `：${upload.error}` : ""}
+                              </span>
                             )}
                           </div>
                         </div>
@@ -516,7 +539,13 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                               </span>
                             )}
                             {download.status === "failed" && (
-                              <span className="text-xs text-red-500">失败</span>
+                              <span
+                                className="text-xs text-red-500 truncate max-w-80"
+                                title={download.error ?? undefined}
+                              >
+                                失败
+                                {download.error ? `：${download.error}` : ""}
+                              </span>
                             )}
                             {download.status === "cancelled" && (
                               <span className="text-xs text-gray-500">
@@ -531,20 +560,43 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                           </div>
                         </div>
                       </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-                        onClick={() => {
-                          cancelRemoteDownload(path, download.id).then(() => {
-                            queryClient.invalidateQueries({
-                              queryKey: ["remote-downloads", path],
+                      <div className="flex items-center gap-1 relative z-10">
+                        {(download.status === "failed" ||
+                          download.status === "cancelled") && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            aria-label="重试下载"
+                            onClick={() => {
+                              retryRemoteDownload(download.id)
+                                .then(() => {
+                                  queryClient.invalidateQueries({
+                                    queryKey: ["remote-downloads", path],
+                                  });
+                                })
+                                .catch(() => toast.error("重试下载失败"));
+                            }}
+                          >
+                            <RotateCcw className="size-4" />
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
+                          aria-label="取消或移除下载任务"
+                          onClick={() => {
+                            cancelRemoteDownload(path, download.id).then(() => {
+                              queryClient.invalidateQueries({
+                                queryKey: ["remote-downloads", path],
+                              });
                             });
-                          });
-                        }}
-                      >
-                        <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
-                      </Button>
+                          }}
+                        >
+                          <Trash2 className="size-4 text-muted-foreground hover:text-destructive" />
+                        </Button>
+                      </div>
                     </div>
                   ))}
               </ScrollArea>

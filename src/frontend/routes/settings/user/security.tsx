@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { HTTPError } from "ky";
 import { FingerprintPattern, Lock, Shield } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -31,6 +32,15 @@ function RouteComponent() {
       setNewPassword("");
       setConfirmPassword("");
       toast.success("密码已更新");
+    },
+    onError: async (error: unknown) => {
+      if (error instanceof HTTPError) {
+        const msg =
+          (await error.response.text().catch(() => "")) || "密码更新失败";
+        toast.error(msg);
+      } else {
+        toast.error("密码更新失败，请重试");
+      }
     },
   });
 

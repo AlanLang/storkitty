@@ -9,9 +9,10 @@ export function downloadFile(path: string, fileName: string) {
 
 export function createDownloadUrl(path: string, fileName: string) {
   const baseUrl = window.location.origin;
-  const urlPath = path.endsWith("/") ? path : `${path}/`;
-  const url = `${baseUrl}/download/${urlPath}${fileName}`;
-  return url;
+  const segments = [...path.split("/"), fileName]
+    .filter(Boolean)
+    .map(encodeURIComponent);
+  return `${baseUrl}/download/${segments.join("/")}`;
 }
 
 /** 下载多个文件 / 文件夹：只有一个文件时直接下载，否则由服务端打包成 zip */

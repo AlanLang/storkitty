@@ -37,6 +37,10 @@ export interface UpdateStorageDto {
   localPath: string;
   icon: string;
   kind: string;
+  maxFileSize?: number;
+  allowExtensions?: string;
+  blockExtensions?: string;
+  sortIndex?: number;
 }
 
 export function getStorageList() {
@@ -57,4 +61,8 @@ export function deleteStorage(id: number) {
 
 export function disableStorage(id: number) {
   return http.post(`storage/disable/${id}`).json<void>();
+}
+
+export function enableStorage(id: number) {
+  return http.post(`storage/enable/${id}`).json<void>();
 }
