@@ -1,4 +1,5 @@
 import { DirectoryUploadDialog } from "@/components/directory-upload-dialog";
+import { ShareCreateDialog } from "@/components/share-create-dialog";
 import { cloneFile } from "@/api/file/clone";
 import { compressDirectory } from "@/api/file/compress";
 import { extractFile } from "@/api/file/extract";
@@ -54,6 +55,7 @@ import {
   Check,
   FolderInput,
   FolderSearch,
+  Share2,
   SquareCheckBig,
   SquarePen,
   Timer,
@@ -132,6 +134,10 @@ const nameCollator = new Intl.Collator(undefined, {
 function FilePage() {
   const queryClient = useQueryClient();
   const [uploadTokenPath, setUploadTokenPath] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    filePath: string;
+    fileName: string;
+  } | null>(null);
   const [open, setOpen] = useState<ListDialogProps["open"]>(null);
   const { space, _splat } = Route.useParams();
   const path = urlJoin(space, _splat ?? "");
@@ -327,6 +333,12 @@ function FilePage() {
                 onRename={(file) => setOpen({ type: "rename", file })}
                 onEdit={(file) => setOpen({ type: "edit", file })}
                 onPreview={(file) => setOpen({ type: "preview", file })}
+                onShare={(file) =>
+                  setShareTarget({
+                    filePath: urlJoin(path, file.name),
+                    fileName: file.name,
+                  })
+                }
                 onClone={(file) => {
                   if (cloning.current) return;
                   cloning.current = true;
@@ -342,6 +354,13 @@ function FilePage() {
         <DirectoryUploadDialog
           path={uploadTokenPath}
           onClose={() => setUploadTokenPath(null)}
+        />
+      )}
+      {shareTarget && (
+        <ShareCreateDialog
+          filePath={shareTarget.filePath}
+          fileName={shareTarget.fileName}
+          onClose={() => setShareTarget(null)}
         />
       )}
       <ListDialog
@@ -717,6 +736,7 @@ function FileList({
   onRename,
   onEdit,
   onPreview,
+  onShare,
   onClone,
 }: {
   searchTerm: string;
@@ -727,6 +747,7 @@ function FileList({
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
   onPreview: (file: FileInfo) => void;
+  onShare: (file: FileInfo) => void;
   onClone: (file: FileInfo) => void;
 }) {
   const queryClient = useQueryClient();
@@ -895,6 +916,7 @@ function FileList({
             onPreview={onPreview}
             onExtract={handleExtract}
             onCompress={handleCompress}
+            onShare={onShare}
             onClone={onClone}
           />
         ))}
@@ -931,6 +953,7 @@ interface FileListItemProps {
   onPreview: (file: FileInfo) => void;
   onExtract: (file: FileInfo) => void;
   onCompress: (file: FileInfo) => void;
+  onShare: (file: FileInfo) => void;
   onClone: (file: FileInfo) => void;
 }
 
@@ -950,6 +973,7 @@ function FileListItem({
   onPreview,
   onExtract,
   onCompress,
+  onShare,
   onClone,
 }: FileListItemProps) {
   const isFolder = file.fileType === "folder";
@@ -1045,7 +1069,7 @@ function FileListItem({
           onClick: () => downloadItems(path, targetItems()),
         },
         {
-          label: "复制链接",
+          label: "复制直链",
           icon: <Link className="mr-2 h-4 w-4" />,
           onClick: () => {
             const url = createDownloadUrl(path, file.name);
@@ -1053,6 +1077,11 @@ function FileListItem({
               toast.success("链接已复制到剪贴板");
             });
           },
+        },
+        {
+          label: "创建分享链接",
+          icon: <Share2 className="mr-2 h-4 w-4" />,
+          onClick: () => onShare(file),
         },
         {
           type: "separator",

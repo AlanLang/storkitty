@@ -9,6 +9,7 @@ mod login;
 mod open;
 mod remote_download;
 mod setup;
+mod share;
 mod storage;
 mod trash;
 mod upload_script;
@@ -100,6 +101,7 @@ fn create_api_router() -> Router<AppState> {
       "/trash",
       trash::create_trash_router().layer(middleware::from_fn(auth_middleware)),
     )
+    .nest("/share", share::create_share_router())
     .nest("/webauthn", webauthn::create_webauthn_router())
     .nest("/directory-upload", directory_upload::router())
     .nest(

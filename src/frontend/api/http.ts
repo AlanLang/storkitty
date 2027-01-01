@@ -23,7 +23,8 @@ export const http = ky.create({
         const pathname = new URL(request.url).pathname;
         if (
           pathname === "/api/login" ||
-          pathname.startsWith("/api/webauthn/authenticate/")
+          pathname.startsWith("/api/webauthn/authenticate/") ||
+          pathname.startsWith("/api/share/public/")
         )
           return;
 

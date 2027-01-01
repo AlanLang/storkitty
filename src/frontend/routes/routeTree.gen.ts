@@ -18,6 +18,8 @@ import { Route as SettingsIndexRouteImport } from './settings/index'
 import { Route as SettingsUploadTokensRouteImport } from './settings/upload-tokens'
 import { Route as SettingsTrashRouteImport } from './settings/trash'
 import { Route as SettingsStorageRouteImport } from './settings/storage'
+import { Route as SettingsSharesRouteImport } from './settings/shares'
+import { Route as STokenRouteImport } from './s.$token'
 import { Route as SettingsUserRouteRouteImport } from './settings/user/route'
 import { Route as SettingsUserIndexRouteImport } from './settings/user/index'
 import { Route as SettingsUserSecurityRouteImport } from './settings/user/security'
@@ -69,6 +71,16 @@ const SettingsStorageRoute = SettingsStorageRouteImport.update({
   path: '/storage',
   getParentRoute: () => SettingsRouteRoute,
 } as any)
+const SettingsSharesRoute = SettingsSharesRouteImport.update({
+  id: '/shares',
+  path: '/shares',
+  getParentRoute: () => SettingsRouteRoute,
+} as any)
+const STokenRoute = STokenRouteImport.update({
+  id: '/s/$token',
+  path: '/s/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsUserRouteRoute = SettingsUserRouteRouteImport.update({
   id: '/user',
   path: '/user',
@@ -102,6 +114,8 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
+  '/s/$token': typeof STokenRoute
+  '/settings/shares': typeof SettingsSharesRoute
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
@@ -116,6 +130,8 @@ export interface FileRoutesByTo {
   '/list': typeof ListRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
+  '/s/$token': typeof STokenRoute
+  '/settings/shares': typeof SettingsSharesRoute
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
@@ -133,6 +149,8 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
+  '/s/$token': typeof STokenRoute
+  '/settings/shares': typeof SettingsSharesRoute
   '/settings/storage': typeof SettingsStorageRoute
   '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
@@ -151,6 +169,8 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/settings/user'
+    | '/s/$token'
+    | '/settings/shares'
     | '/settings/storage'
     | '/settings/trash'
     | '/settings/upload-tokens'
@@ -165,6 +185,8 @@ export interface FileRouteTypes {
     | '/list'
     | '/login'
     | '/setup'
+    | '/s/$token'
+    | '/settings/shares'
     | '/settings/storage'
     | '/settings/trash'
     | '/settings/upload-tokens'
@@ -181,6 +203,8 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/settings/user'
+    | '/s/$token'
+    | '/settings/shares'
     | '/settings/storage'
     | '/settings/trash'
     | '/settings/upload-tokens'
@@ -197,6 +221,7 @@ export interface RootRouteChildren {
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
+  STokenRoute: typeof STokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -263,6 +288,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings/storage'
       preLoaderRoute: typeof SettingsStorageRouteImport
       parentRoute: typeof SettingsRouteRoute
+    }
+    '/settings/shares': {
+      id: '/settings/shares'
+      path: '/shares'
+      fullPath: '/settings/shares'
+      preLoaderRoute: typeof SettingsSharesRouteImport
+      parentRoute: typeof SettingsRouteRoute
+    }
+    '/s/$token': {
+      id: '/s/$token'
+      path: '/s/$token'
+      fullPath: '/s/$token'
+      preLoaderRoute: typeof STokenRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/settings/user': {
       id: '/settings/user'
@@ -331,6 +370,7 @@ const SettingsUserRouteRouteWithChildren =
 
 interface SettingsRouteRouteChildren {
   SettingsUserRouteRoute: typeof SettingsUserRouteRouteWithChildren
+  SettingsSharesRoute: typeof SettingsSharesRoute
   SettingsStorageRoute: typeof SettingsStorageRoute
   SettingsTrashRoute: typeof SettingsTrashRoute
   SettingsUploadTokensRoute: typeof SettingsUploadTokensRoute
@@ -339,6 +379,7 @@ interface SettingsRouteRouteChildren {
 
 const SettingsRouteRouteChildren: SettingsRouteRouteChildren = {
   SettingsUserRouteRoute: SettingsUserRouteRouteWithChildren,
+  SettingsSharesRoute: SettingsSharesRoute,
   SettingsStorageRoute: SettingsStorageRoute,
   SettingsTrashRoute: SettingsTrashRoute,
   SettingsUploadTokensRoute: SettingsUploadTokensRoute,
@@ -355,6 +396,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
+  STokenRoute: STokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

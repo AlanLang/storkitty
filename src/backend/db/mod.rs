@@ -1,3 +1,4 @@
+pub mod share;
 pub mod storage;
 pub mod trash;
 pub mod user;
@@ -20,6 +21,7 @@ pub fn init_db() -> anyhow::Result<DBConnection> {
   user::create_passkey_table(&conn)?;
   storage::create_storage_database(&conn)?;
   trash::create_trash_table(&conn)?;
+  share::create_share_table(&conn)?;
   let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
   tx.execute(
     "CREATE TABLE IF NOT EXISTS directory_upload_tokens (

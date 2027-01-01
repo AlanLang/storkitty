@@ -13,7 +13,14 @@ import {
 import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp } from "@/hooks/use-app";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, HardDrive, KeyRound, Trash2, User } from "lucide-react";
+import {
+  ChevronLeft,
+  HardDrive,
+  KeyRound,
+  Share2,
+  Trash2,
+  User,
+} from "lucide-react";
 import type * as React from "react";
 const settingsNav = [
   {
@@ -30,6 +37,11 @@ const settingsNav = [
     title: "上传令牌",
     href: "/settings/upload-tokens",
     icon: KeyRound,
+  },
+  {
+    title: "分享链接",
+    href: "/settings/shares",
+    icon: Share2,
   },
   {
     title: "回收站",
