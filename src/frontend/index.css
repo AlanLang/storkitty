@@ -306,3 +306,457 @@
   margin-top: 0px;
   margin-bottom: 0px;
 }
+
+/* =========================================================
+   Login Page — Precision Mono + Sharp Crosshairs + Orbital Beam
+   ========================================================= */
+.sk-login-stage {
+  --sk-l-bg: #fafafa;
+  --sk-l-card: #ffffff;
+  --sk-l-card-subtle: #f7f8f9;
+  --sk-l-fg: #141416;
+  --sk-l-muted-fg: #6b7280;
+  --sk-l-border: #e3e5ea;
+  --sk-l-border-strong: #cfd3dc;
+  --sk-l-grid: rgba(20, 20, 22, 0.048);
+  --sk-l-grid-lit: rgba(13, 148, 136, 0.24);
+  --sk-l-cross: #9ca3af;
+  --sk-l-teal: #0d9488;
+  --sk-l-teal-head: #14b8a6;
+  --sk-l-teal-soft: rgba(13, 148, 136, 0.09);
+  --sk-l-teal-border: rgba(13, 148, 136, 0.26);
+  --sk-l-teal-ring: rgba(13, 148, 136, 0.18);
+  --sk-l-destructive: #dc2626;
+  --sk-l-destructive-ring: rgba(220, 38, 38, 0.14);
+  --sk-l-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 18px 40px -16px rgba(0, 0, 0, 0.09);
+  --mx: 50%;
+  --my: 44%;
+  --spot-opacity: 0;
+  background-color: var(--sk-l-bg);
+  color: var(--sk-l-fg);
+}
+
+.dark .sk-login-stage {
+  --sk-l-bg: #0b0b0d;
+  --sk-l-card: #121215;
+  --sk-l-card-subtle: #17171b;
+  --sk-l-fg: #f4f4f6;
+  --sk-l-muted-fg: #8c909c;
+  --sk-l-border: rgba(255, 255, 255, 0.095);
+  --sk-l-border-strong: rgba(255, 255, 255, 0.16);
+  --sk-l-grid: rgba(255, 255, 255, 0.045);
+  --sk-l-grid-lit: rgba(45, 212, 191, 0.3);
+  --sk-l-cross: rgba(255, 255, 255, 0.34);
+  --sk-l-teal: #2dd4bf;
+  --sk-l-teal-head: #99f6e4;
+  --sk-l-teal-soft: rgba(45, 212, 191, 0.11);
+  --sk-l-teal-border: rgba(45, 212, 191, 0.28);
+  --sk-l-teal-ring: rgba(45, 212, 191, 0.22);
+  --sk-l-destructive: #f87171;
+  --sk-l-destructive-ring: rgba(248, 113, 113, 0.18);
+  --sk-l-shadow: 0 22px 54px -14px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.sk-login-grid-base {
+  background-image:
+    linear-gradient(to right, var(--sk-l-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sk-l-grid) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+.sk-login-grid-lit {
+  background-image:
+    linear-gradient(to right, var(--sk-l-grid-lit) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--sk-l-grid-lit) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(230px circle at var(--mx) var(--my), black 0%, transparent 100%);
+  -webkit-mask-image: radial-gradient(230px circle at var(--mx) var(--my), black 0%, transparent 100%);
+  opacity: var(--spot-opacity);
+  transition: opacity 280ms ease;
+}
+
+@media (pointer: coarse) {
+  .sk-login-grid-lit {
+    display: none;
+  }
+}
+
+.sk-login-ambient-top {
+  background: radial-gradient(ellipse at center, var(--sk-l-teal-soft) 0%, transparent 72%);
+}
+
+.sk-login-vignette {
+  background: radial-gradient(ellipse 76% 74% at 50% 48%, transparent 28%, var(--sk-l-bg) 100%);
+}
+
+@keyframes skBeaconPulse {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.sk-login-beacon-ring {
+  animation: skBeaconPulse 3.2s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+@keyframes skLoginShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+}
+
+.sk-login-shake {
+  animation: skLoginShake 300ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* Continuous 1px Conic-Gradient Orbital Border Beam */
+.sk-login-orbit-ring {
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.sk-login-orbit-ring::before,
+.sk-login-orbit-ring::after {
+  content: "";
+  position: absolute;
+  inset: -120%;
+}
+
+.sk-login-orbit-ring::before {
+  background: conic-gradient(
+    from var(--orbit-deg, 340deg),
+    transparent 0deg,
+    transparent calc(360deg - var(--beam-arc, 62deg)),
+    color-mix(in srgb, var(--beam-color, var(--sk-l-teal)) 22%, transparent)
+      calc(360deg - var(--beam-arc, 62deg) * 0.62),
+    color-mix(in srgb, var(--beam-color, var(--sk-l-teal)) 68%, transparent)
+      calc(360deg - var(--beam-arc, 62deg) * 0.22),
+    var(--beam-head, var(--sk-l-teal-head)) 358.5deg,
+    transparent 360deg
+  );
+  opacity: var(--beam-op, 0.8);
+}
+
+.sk-login-orbit-ring::after {
+  background: conic-gradient(
+    from calc(var(--orbit-deg, 340deg) + 180deg),
+    transparent 0deg,
+    transparent 285deg,
+    color-mix(in srgb, var(--beam-color, var(--sk-l-teal)) 24%, transparent) 318deg,
+    color-mix(in srgb, var(--beam-color, var(--sk-l-teal)) 75%, transparent) 346deg,
+    var(--beam-head, var(--sk-l-teal-head)) 358.5deg,
+    transparent 360deg
+  );
+  opacity: var(--beam2-op, 0);
+  transition: opacity 260ms ease;
+}
+
+.sk-login-orbit-glow {
+  position: absolute;
+  inset: -2px;
+  padding: 2.5px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+  filter: blur(4px);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  opacity: var(--glow-op, 0.22);
+}
+
+.sk-login-orbit-glow::before {
+  content: "";
+  position: absolute;
+  inset: -120%;
+  background: conic-gradient(
+    from var(--orbit-deg, 340deg),
+    transparent 0deg,
+    transparent calc(360deg - var(--beam-arc, 62deg) * 0.8),
+    var(--beam-color, var(--sk-l-teal)) 357deg,
+    transparent 360deg
+  );
+}
+
+.sk-login-orbit-success {
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid var(--sk-l-teal);
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.sk-login-card.is-success .sk-login-orbit-success {
+  opacity: 1;
+}
+
+/* Exact 90° Vertex Architectural Crosshairs */
+.sk-login-cross {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.sk-login-cross::before,
+.sk-login-cross::after {
+  content: "";
+  position: absolute;
+  background: var(--sk-l-cross);
+  transition:
+    background 180ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sk-login-cross::before {
+  width: 13px;
+  height: 1px;
+  top: 6px;
+  left: 0;
+  transform-origin: center;
+}
+
+.sk-login-cross::after {
+  width: 1px;
+  height: 13px;
+  left: 6px;
+  top: 0;
+  transform-origin: center;
+}
+
+.sk-login-cross.tl {
+  top: -7px;
+  left: -7px;
+}
+.sk-login-cross.tr {
+  top: -7px;
+  right: -7px;
+}
+.sk-login-cross.bl {
+  bottom: -7px;
+  left: -7px;
+}
+.sk-login-cross.br {
+  bottom: -7px;
+  right: -7px;
+}
+
+.sk-login-card.is-focused .sk-login-cross::before,
+.sk-login-card.is-focused .sk-login-cross::after,
+.sk-login-cross.is-hit::before,
+.sk-login-cross.is-hit::after {
+  background: var(--sk-l-teal);
+}
+
+.sk-login-card.is-focused .sk-login-cross::before {
+  transform: scaleX(1.22);
+}
+.sk-login-card.is-focused .sk-login-cross::after {
+  transform: scaleY(1.22);
+}
+.sk-login-cross.is-hit::before {
+  transform: scaleX(1.42);
+}
+.sk-login-cross.is-hit::after {
+  transform: scaleY(1.42);
+}
+
+/* Reactive Storkitty Geometric Vault Mark */
+.sk-kitty-eye {
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+
+.sk-kitty-paw {
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+  opacity: 0;
+  transform: translateY(3px);
+}
+
+.sk-brand-mark[data-mood="shy"] .sk-kitty-eye {
+  transform: scaleY(0.18);
+}
+
+.sk-brand-mark[data-mood="shy"] .sk-kitty-paw {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.sk-brand-mark[data-mood="peek"] .sk-kitty-eye-left {
+  transform: scaleY(0.18);
+}
+
+.sk-brand-mark[data-mood="peek"] .sk-kitty-eye-right {
+  transform: scale(1.22);
+}
+
+/* Login Input & C1 Obsidian Ink Primary Submit Button */
+.sk-login-input {
+  border: 1px solid var(--sk-l-border-strong);
+  background: var(--sk-l-bg);
+  color: var(--sk-l-fg);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+.dark .sk-login-input {
+  background: #0e0e11;
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+.sk-login-input::placeholder {
+  color: var(--sk-l-muted-fg);
+  opacity: 0.72;
+}
+
+.sk-login-input:hover:not(:focus):not([aria-invalid="true"]) {
+  border-color: color-mix(in srgb, var(--sk-l-fg) 26%, var(--sk-l-border));
+}
+
+.sk-login-input:focus {
+  border-color: var(--sk-l-teal);
+  box-shadow: 0 0 0 3px var(--sk-l-teal-ring);
+  background: var(--sk-l-card);
+  outline: none;
+}
+
+.sk-login-input[aria-invalid="true"] {
+  border-color: var(--sk-l-destructive);
+  box-shadow: 0 0 0 3px var(--sk-l-destructive-ring);
+}
+
+.sk-login-submit {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #141416;
+  background: linear-gradient(180deg, #28282c 0%, #141417 100%);
+  color: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transition:
+    transform 120ms ease,
+    background 180ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    opacity 150ms ease;
+}
+
+.sk-login-submit:hover:not(:disabled) {
+  background: linear-gradient(180deg, #323238 0%, #1c1c20 100%);
+  box-shadow:
+    0 5px 14px -4px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.dark .sk-login-submit {
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: linear-gradient(180deg, #ffffff 0%, #e9e9ee 100%);
+  color: #0e0e11;
+  box-shadow:
+    0 2px 10px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 #ffffff;
+}
+
+.dark .sk-login-submit:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #f4f4f7 100%);
+}
+
+.sk-login-submit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.14) 48%,
+    transparent 68%
+  );
+  transform: translateX(-110%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.dark .sk-login-submit::after {
+  background: linear-gradient(
+    110deg,
+    transparent 28%,
+    rgba(13, 148, 136, 0.14) 48%,
+    transparent 68%
+  );
+}
+
+.sk-login-submit:hover:not(:disabled)::after {
+  transform: translateX(110%);
+}
+
+.sk-login-submit.is-success {
+  border-color: #0d9488;
+  background: #0d9488;
+  color: #ffffff;
+}
+
+.sk-login-passkey-row {
+  background: var(--sk-l-card-subtle);
+  border-top: 1px solid var(--sk-l-border);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.sk-login-passkey-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sk-l-teal) 7%, var(--sk-l-card-subtle));
+}
+
+.sk-login-passkey-row:hover:not(:disabled) .sk-login-pk-icon {
+  border-color: var(--sk-l-teal-border);
+  box-shadow: 0 0 0 4px var(--sk-l-teal-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-login-stage *,
+  .sk-login-stage *::before,
+  .sk-login-stage *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
