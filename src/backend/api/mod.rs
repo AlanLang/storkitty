@@ -75,7 +75,6 @@ fn create_api_router() -> Router<AppState> {
     .nest("/app", app::create_app_router())
     .route("/setup", routing::post(setup::setup))
     .route("/login", routing::post(login::login))
-    .route("/test", routing::get(|| async { "Hello, World!" }))
     .nest(
       "/file",
       file::create_file_router().layer(middleware::from_fn(auth_middleware)),

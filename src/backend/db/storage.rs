@@ -42,6 +42,14 @@ pub struct UpdateStorageDto {
   pub local_path: String,
   pub icon: String,
   pub kind: String,
+  #[serde(default)]
+  pub max_file_size: Option<u64>,
+  #[serde(default)]
+  pub allow_extensions: Option<String>,
+  #[serde(default)]
+  pub block_extensions: Option<String>,
+  #[serde(default)]
+  pub sort_index: Option<i64>,
 }
 
 pub fn create_storage_database(conn: &Connection) -> anyhow::Result<()> {
@@ -86,7 +94,7 @@ pub fn create_storage(conn: &Connection, storage: CreateStorageDto) -> anyhow::R
 
 pub fn get_all_enabled_storage(conn: &Connection) -> anyhow::Result<Vec<StorageDatabase>> {
   let mut stmt = conn
-    .prepare("SELECT * FROM storage WHERE disabled = FALSE")
+    .prepare("SELECT * FROM storage WHERE disabled = FALSE ORDER BY sort_index ASC, id ASC")
     .context("获取存储失败")?;
 
   let storages = stmt
@@ -114,7 +122,7 @@ pub fn get_all_enabled_storage(conn: &Connection) -> anyhow::Result<Vec<StorageD
 
 pub fn get_all_storage(conn: &Connection) -> anyhow::Result<Vec<StorageDatabase>> {
   let mut stmt = conn
-    .prepare("SELECT * FROM storage")
+    .prepare("SELECT * FROM storage ORDER BY sort_index ASC, id ASC")
     .context("获取存储失败")?;
 
   let storages = stmt
@@ -174,28 +182,140 @@ pub fn delete(conn: &Connection, id: i64) -> anyhow::Result<()> {
 }
 
 pub fn update_storage(conn: &Connection, id: i64, storage: UpdateStorageDto) -> anyhow::Result<()> {
-  conn.execute(
-    "UPDATE storage SET name = ?, path = ?, local_path = ?, icon = ? updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+  if storage.path.is_empty()
+    || !storage
+      .path
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+  {
+    return Err(anyhow::anyhow!("应用路径只能包含英文、数字、下划线或连字符"));
+  }
+  let affected = conn.execute(
+    "UPDATE storage
+     SET name = ?,
+         path = ?,
+         local_path = ?,
+         icon = ?,
+         kind = ?,
+         max_file_size = COALESCE(?, max_file_size),
+         allow_extensions = COALESCE(?, allow_extensions),
+         block_extensions = COALESCE(?, block_extensions),
+         sort_index = COALESCE(?, sort_index),
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ?",
     (
       storage.name,
       storage.path,
       storage.local_path,
       storage.icon,
       storage.kind,
+      storage.max_file_size,
+      storage.allow_extensions,
+      storage.block_extensions,
+      storage.sort_index,
       id,
     ),
   )?;
+  if affected == 0 {
+    return Err(anyhow::anyhow!("存储不存在"));
+  }
   Ok(())
 }
 
 pub fn disable_storage(conn: &Connection, id: i64) -> anyhow::Result<()> {
   let all_storages = get_all_enabled_storage(conn)?;
-  if all_storages.len() <= 1 {
-    return Err(anyhow::anyhow!("至少保留一个存储"));
+  if !all_storages.iter().any(|s| s.id == id) {
+    return Err(anyhow::anyhow!("存储不存在或已禁用"));
   }
-  if all_storages.iter().any(|s| s.id == id) {
+  if all_storages.len() <= 1 {
+    return Err(anyhow::anyhow!("至少保留一个启用中的存储"));
+  }
+  conn.execute(
+    "UPDATE storage SET disabled = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    (id,),
+  )?;
+  Ok(())
+}
+
+pub fn enable_storage(conn: &Connection, id: i64) -> anyhow::Result<()> {
+  let affected = conn.execute(
+    "UPDATE storage SET disabled = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    (id,),
+  )?;
+  if affected == 0 {
     return Err(anyhow::anyhow!("存储不存在"));
   }
-  conn.execute("UPDATE storage SET disabled = TRUE WHERE id = ?", (id,))?;
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn setup_conn() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    create_storage_database(&conn).unwrap();
+    conn
+  }
+
+  fn sample_storage(name: &str, path: &str, sort_index: i64) -> CreateStorageDto {
+    CreateStorageDto {
+      name: name.into(),
+      path: path.into(),
+      local_path: format!("/tmp/{path}"),
+      icon: "📁".into(),
+      kind: "local".into(),
+      max_file_size: 1024,
+      allow_extensions: "txt,md".into(),
+      block_extensions: "exe".into(),
+      sort_index,
+    }
+  }
+
+  #[test]
+  fn update_disable_enable_and_sort_storage() {
+    let conn = setup_conn();
+    create_storage(&conn, sample_storage("B", "b", 2)).unwrap();
+    create_storage(&conn, sample_storage("A", "a", 1)).unwrap();
+
+    let all = get_all_enabled_storage(&conn).unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].path, "a");
+    assert_eq!(all[1].path, "b");
+
+    let b_id = all[1].id;
+    update_storage(
+      &conn,
+      b_id,
+      UpdateStorageDto {
+        name: "B2".into(),
+        path: "b2".into(),
+        local_path: "/tmp/b2".into(),
+        icon: "🚀".into(),
+        kind: "local".into(),
+        max_file_size: Some(2048),
+        allow_extensions: Some("png".into()),
+        block_extensions: Some("sh".into()),
+        sort_index: Some(0),
+      },
+    )
+    .unwrap();
+
+    let updated = get_storage_by_path(&conn, "b2").unwrap();
+    assert_eq!(updated.name, "B2");
+    assert_eq!(updated.icon, "🚀");
+    assert_eq!(updated.max_file_size, 2048);
+    assert_eq!(updated.allow_extensions, "png");
+    assert_eq!(updated.block_extensions, "sh");
+    assert_eq!(updated.sort_index, 0);
+
+    // 禁用存在的存储应成功；再次禁用最后一个启用存储应失败
+    disable_storage(&conn, b_id).unwrap();
+    assert_eq!(get_all_enabled_storage(&conn).unwrap().len(), 1);
+    assert!(disable_storage(&conn, all[0].id).is_err());
+
+    // 重新启用应恢复
+    enable_storage(&conn, b_id).unwrap();
+    assert_eq!(get_all_enabled_storage(&conn).unwrap().len(), 2);
+  }
 }

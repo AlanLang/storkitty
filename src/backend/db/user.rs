@@ -17,8 +17,7 @@ pub struct User {
   pub avatar: String,
   pub disabled: bool,
   pub login_failure_count: i64,
-  pub created_at: String,
-  pub updated_at: String,
+  pub locked_until: i64,
 }
 
 pub fn create_user_database(conn: &Connection) -> anyhow::Result<()> {
@@ -31,11 +30,23 @@ pub fn create_user_database(conn: &Connection) -> anyhow::Result<()> {
       avatar TEXT NOT NULL DEFAULT '',
       disabled BOOLEAN NOT NULL DEFAULT FALSE,
       login_failure_count INTEGER NOT NULL DEFAULT 0,
+      locked_until INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     )",
     (),
   )?;
+  let has_locked_until: bool = conn.query_row(
+    "SELECT EXISTS(SELECT 1 FROM pragma_table_info('user') WHERE name = 'locked_until')",
+    [],
+    |row| row.get(0),
+  )?;
+  if !has_locked_until {
+    conn.execute(
+      "ALTER TABLE user ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0",
+      (),
+    )?;
+  }
   Ok(())
 }
 
@@ -67,8 +78,7 @@ pub fn get_user_by_email(conn: &Connection, email: &str) -> anyhow::Result<User>
       avatar: row.get("avatar")?,
       disabled: row.get("disabled")?,
       login_failure_count: row.get("login_failure_count").unwrap_or(0),
-      created_at: row.get("created_at")?,
-      updated_at: row.get("updated_at")?,
+      locked_until: row.get("locked_until").unwrap_or(0),
     })
   })?;
   Ok(user)
@@ -84,24 +94,28 @@ pub fn get_user_by_id(conn: &Connection, user_id: i64) -> anyhow::Result<User> {
       avatar: row.get("avatar")?,
       disabled: row.get("disabled")?,
       login_failure_count: row.get("login_failure_count").unwrap_or(0),
-      created_at: row.get("created_at")?,
-      updated_at: row.get("updated_at")?,
+      locked_until: row.get("locked_until").unwrap_or(0),
     })
   })?;
   Ok(user)
 }
 
-pub fn increment_login_failure(conn: &Connection, user_id: i64) -> anyhow::Result<()> {
+pub fn record_login_failure(
+  conn: &Connection,
+  user_id: i64,
+  new_count: i64,
+  locked_until: i64,
+) -> anyhow::Result<()> {
   conn.execute(
-    "UPDATE user SET login_failure_count = login_failure_count + 1 WHERE id = ?",
-    (user_id,),
+    "UPDATE user SET login_failure_count = ?, locked_until = ? WHERE id = ?",
+    (new_count, locked_until, user_id),
   )?;
   Ok(())
 }
 
 pub fn reset_login_failure(conn: &Connection, user_id: i64) -> anyhow::Result<()> {
   conn.execute(
-    "UPDATE user SET login_failure_count = 0 WHERE id = ?",
+    "UPDATE user SET login_failure_count = 0, locked_until = 0 WHERE id = ?",
     (user_id,),
   )?;
   Ok(())
@@ -120,12 +134,11 @@ pub fn update_user_profile(
   Ok(())
 }
 
-pub fn update_user_password(
+pub fn update_user_password_hash(
   conn: &Connection,
   user_id: i64,
-  new_password: &str,
+  password_hash: &str,
 ) -> anyhow::Result<()> {
-  let password_hash = bcrypt::hash(new_password, bcrypt::DEFAULT_COST)?;
   conn.execute(
     "UPDATE user SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     (password_hash, user_id),
@@ -157,7 +170,6 @@ pub struct Passkey {
   pub user_id: i64,
   pub credential_id: String,
   pub public_key: Vec<u8>,
-  pub counter: u32,
   pub name: String,
   pub created_at: String,
   pub last_used_at: String,
@@ -190,7 +202,6 @@ pub fn get_passkeys_by_user_id(conn: &Connection, user_id: i64) -> anyhow::Resul
         user_id: row.get("user_id")?,
         credential_id: row.get("credential_id")?,
         public_key: row.get("public_key")?,
-        counter: row.get("counter")?,
         name: row.get("name")?,
         created_at: row.get("created_at")?,
         last_used_at: row.get("last_used_at")?,
@@ -215,7 +226,6 @@ pub fn get_passkey_by_credential_id(
         user_id: row.get("user_id")?,
         credential_id: row.get("credential_id")?,
         public_key: row.get("public_key")?,
-        counter: row.get("counter")?,
         name: row.get("name")?,
         created_at: row.get("created_at")?,
         last_used_at: row.get("last_used_at")?,

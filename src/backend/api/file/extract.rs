@@ -26,19 +26,29 @@ pub async fn extract_file(
     return Err(AppError::new("不是文件"));
   }
 
-  // Extract based on file extension directly to current directory
+  // Extract based on file extension directly to current directory (in blocking thread pool)
   let file_name_lower = dto.name.to_lowercase();
   let target_path = local_path.get_path();
 
-  if file_name_lower.ends_with(".zip") {
-    extract_zip(&file_path, &target_path)?;
-  } else if file_name_lower.ends_with(".tar.gz") || file_name_lower.ends_with(".tgz") {
-    extract_tar_gz(&file_path, &target_path)?;
-  } else if file_name_lower.ends_with(".tar") {
-    extract_tar(&file_path, &target_path)?;
-  } else {
+  if !(file_name_lower.ends_with(".zip")
+    || file_name_lower.ends_with(".tar.gz")
+    || file_name_lower.ends_with(".tgz")
+    || file_name_lower.ends_with(".tar"))
+  {
     return Err(AppError::new("不支持的压缩格式"));
   }
+
+  tokio::task::spawn_blocking(move || {
+    if file_name_lower.ends_with(".zip") {
+      extract_zip(&file_path, &target_path)
+    } else if file_name_lower.ends_with(".tar.gz") || file_name_lower.ends_with(".tgz") {
+      extract_tar_gz(&file_path, &target_path)
+    } else {
+      extract_tar(&file_path, &target_path)
+    }
+  })
+  .await
+  .map_err(|e| AppError::new(&e.to_string()))??;
 
   Ok(())
 }
@@ -152,25 +162,64 @@ fn extract_zip(file_path: &Path, target_dir: &Path) -> Result<(), AppError> {
   Ok(())
 }
 
+fn extract_tar_archive<R: std::io::Read>(
+  mut archive: tar::Archive<R>,
+  target_dir: &Path,
+) -> Result<(), AppError> {
+  let canonical_target = target_dir
+    .canonicalize()
+    .map_err(|e| AppError::new(&e.to_string()))?;
+
+  for entry in archive.entries().map_err(|e| AppError::new(&e.to_string()))? {
+    let mut entry = entry.map_err(|e| AppError::new(&e.to_string()))?;
+    let entry_type = entry.header().entry_type();
+    // 跳过符号链接/硬链接，防止通过归档内的链接写入目标目录之外
+    if entry_type.is_symlink() || entry_type.is_hard_link() {
+      continue;
+    }
+    let rel_path = entry
+      .path()
+      .map_err(|e| AppError::new(&e.to_string()))?
+      .into_owned();
+    let mut clean_rel = std::path::PathBuf::new();
+    let mut unsafe_path = false;
+    for comp in rel_path.components() {
+      match comp {
+        std::path::Component::Normal(part) => clean_rel.push(part),
+        std::path::Component::CurDir => {}
+        _ => {
+          unsafe_path = true;
+          break;
+        }
+      }
+    }
+    if unsafe_path || clean_rel.as_os_str().is_empty() {
+      continue;
+    }
+    let outpath = canonical_target.join(&clean_rel);
+    if !outpath.starts_with(&canonical_target) {
+      continue;
+    }
+    if entry_type.is_dir() {
+      fs::create_dir_all(&outpath).map_err(|e| AppError::new(&e.to_string()))?;
+    } else if entry_type.is_file() {
+      if let Some(parent) = outpath.parent() {
+        fs::create_dir_all(parent).map_err(|e| AppError::new(&e.to_string()))?;
+      }
+      let mut outfile = fs::File::create(&outpath).map_err(|e| AppError::new(&e.to_string()))?;
+      std::io::copy(&mut entry, &mut outfile).map_err(|e| AppError::new(&e.to_string()))?;
+    }
+  }
+  Ok(())
+}
+
 fn extract_tar_gz(file_path: &Path, target_dir: &Path) -> Result<(), AppError> {
   let file = fs::File::open(file_path).map_err(|e| AppError::new(&e.to_string()))?;
   let decoder = flate2::read::GzDecoder::new(file);
-  let mut archive = tar::Archive::new(decoder);
-
-  archive
-    .unpack(target_dir)
-    .map_err(|e| AppError::new(&e.to_string()))?;
-
-  Ok(())
+  extract_tar_archive(tar::Archive::new(decoder), target_dir)
 }
 
 fn extract_tar(file_path: &Path, target_dir: &Path) -> Result<(), AppError> {
   let file = fs::File::open(file_path).map_err(|e| AppError::new(&e.to_string()))?;
-  let mut archive = tar::Archive::new(file);
-
-  archive
-    .unpack(target_dir)
-    .map_err(|e| AppError::new(&e.to_string()))?;
-
-  Ok(())
+  extract_tar_archive(tar::Archive::new(file), target_dir)
 }

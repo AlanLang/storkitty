@@ -81,19 +81,26 @@ pub async fn update_password(
   Json(dto): Json<UpdatePasswordDto>,
 ) -> Result<(), AppError> {
   let user_id = auth::verify_token(&headers)?;
+  let stored_hash = {
+    let conn = state.conn.lock().await;
+    user::get_user_by_id(&conn, user_id)?.password
+  };
+
+  let old_password = dto.old_password;
+  let new_password = dto.new_password;
+  let new_hash = tokio::task::spawn_blocking(move || -> Result<String, AppError> {
+    let is_valid =
+      bcrypt::verify(&old_password, &stored_hash).map_err(|_| AppError::new("密码验证失败"))?;
+    if !is_valid {
+      return Err(AppError::new("当前密码不正确"));
+    }
+    bcrypt::hash(&new_password, bcrypt::DEFAULT_COST).map_err(|_| AppError::new("密码加密失败"))
+  })
+  .await
+  .map_err(|_| AppError::new("密码更新失败"))??;
+
   let conn = state.conn.lock().await;
-
-  // Verify old password
-  let user = user::get_user_by_id(&conn, user_id)?;
-  let is_valid =
-    bcrypt::verify(&dto.old_password, &user.password).map_err(|_| AppError::new("密码验证失败"))?;
-
-  if !is_valid {
-    return Err(AppError::new("当前密码不正确"));
-  }
-
-  // Update to new password
-  user::update_user_password(&conn, user_id, &dto.new_password)?;
+  user::update_user_password_hash(&conn, user_id, &new_hash)?;
 
   Ok(())
 }

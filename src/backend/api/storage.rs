@@ -25,6 +25,7 @@ pub fn create_storage_router() -> Router<AppState> {
     .route("/{id}", delete(delete_storage))
     .route("/{id}", put(update_storage))
     .route("/disable/{id}", post(disable_storage))
+    .route("/enable/{id}", post(enable_storage))
 }
 
 #[axum::debug_handler(state = AppState)]
@@ -68,6 +69,9 @@ async fn update_storage(
   Path(id): Path<i64>,
   Json(dto): Json<UpdateStorageDto>,
 ) -> Result<Json<()>, AppError> {
+  if !PathBuf::from(&dto.local_path).exists() {
+    fs::create_dir_all(&dto.local_path).await?;
+  }
   let conn = state.conn.lock().await;
   storage::update_storage(&conn, id, dto)?;
   Ok(Json(()))
@@ -80,5 +84,15 @@ async fn disable_storage(
 ) -> Result<Json<()>, AppError> {
   let conn = state.conn.lock().await;
   storage::disable_storage(&conn, id)?;
+  Ok(Json(()))
+}
+
+#[axum::debug_handler(state = AppState)]
+async fn enable_storage(
+  State(state): State<AppState>,
+  Path(id): Path<i64>,
+) -> Result<Json<()>, AppError> {
+  let conn = state.conn.lock().await;
+  storage::enable_storage(&conn, id)?;
   Ok(Json(()))
 }

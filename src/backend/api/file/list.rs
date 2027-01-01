@@ -37,6 +37,14 @@ pub async fn list_files(
   crate::backend::extractor::storage::ensure_within_root(&root_path, &local_path)?;
   log::info!("local_path: {}", local_path.display());
 
+  let files = tokio::task::spawn_blocking(move || read_directory_entries(&local_path))
+    .await
+    .context("读取目录任务失败")??;
+
+  Ok(Json(FileListResponse { files }))
+}
+
+fn read_directory_entries(local_path: &PathBuf) -> Result<Vec<FileInfo>, AppError> {
   if !local_path.exists() {
     return Err(AppError::new(&format!(
       "目标不存在: {}",
@@ -46,11 +54,11 @@ pub async fn list_files(
 
   let mut files = Vec::new();
 
-  let entries = match fs::read_dir(&local_path) {
+  let entries = match fs::read_dir(local_path) {
     Ok(v) => v.flatten(),
     Err(err) => {
       log::warn!("Failed to read directory {:?}: {err}", local_path);
-      return Ok(Json(FileListResponse { files: Vec::new() }));
+      return Ok(Vec::new());
     }
   };
 
@@ -74,7 +82,7 @@ pub async fn list_files(
       }
     };
 
-    let relative_path = match path.strip_prefix(&local_path) {
+    let relative_path = match path.strip_prefix(local_path) {
       Ok(p) => p.to_string_lossy().to_string(),
       Err(_) => continue,
     };
@@ -86,7 +94,7 @@ pub async fn list_files(
             .filter(|e| {
               e.file_name()
                 .to_str()
-                .is_some_and(|n| !storage.block_extensions.contains(n))
+                .is_some_and(|n| !utils::file::is_system_file(n))
             })
             .count()
         })
@@ -116,7 +124,7 @@ pub async fn list_files(
     _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
   });
 
-  Ok(Json(FileListResponse { files }))
+  Ok(files)
 }
 
 #[derive(Serialize)]
