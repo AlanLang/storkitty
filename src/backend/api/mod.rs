@@ -10,6 +10,7 @@ mod open;
 mod remote_download;
 mod setup;
 mod storage;
+mod trash;
 mod upload_script;
 mod user;
 mod webauthn;
@@ -94,6 +95,10 @@ fn create_api_router() -> Router<AppState> {
     .nest(
       "/storage",
       storage::create_storage_router().layer(middleware::from_fn(auth_middleware)),
+    )
+    .nest(
+      "/trash",
+      trash::create_trash_router().layer(middleware::from_fn(auth_middleware)),
     )
     .nest("/webauthn", webauthn::create_webauthn_router())
     .nest("/directory-upload", directory_upload::router())

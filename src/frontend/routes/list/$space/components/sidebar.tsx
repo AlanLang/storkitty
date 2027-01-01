@@ -10,7 +10,7 @@ import { useApp } from "@/hooks/use-app";
 import { formatFileSize } from "@/lib/file";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Folder, HardDrive } from "lucide-react";
+import { Folder, HardDrive, Trash2 } from "lucide-react";
 import { NavUser } from "./nav-user";
 
 export function FileListSidebar() {
@@ -75,6 +75,16 @@ export function FileListSidebar() {
             </Button>
           );
         })}
+        <div className="pt-4 mt-4 border-t">
+          <Button
+            variant="ghost"
+            className="w-full justify-start gap-2 text-muted-foreground hover:text-foreground"
+            onClick={() => navigate({ to: "/settings/trash" })}
+          >
+            <Trash2 className="h-4 w-4" />
+            回收站
+          </Button>
+        </div>
       </SidebarContent>
 
       <SidebarFooter className="border-t space-y-2">

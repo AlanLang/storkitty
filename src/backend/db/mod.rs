@@ -1,4 +1,5 @@
 pub mod storage;
+pub mod trash;
 pub mod user;
 use std::sync::Arc;
 
@@ -18,6 +19,7 @@ pub fn init_db() -> anyhow::Result<DBConnection> {
   user::create_user_database(&conn)?;
   user::create_passkey_table(&conn)?;
   storage::create_storage_database(&conn)?;
+  trash::create_trash_table(&conn)?;
   let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
   tx.execute(
     "CREATE TABLE IF NOT EXISTS directory_upload_tokens (

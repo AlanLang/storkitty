@@ -16,6 +16,7 @@ import { Route as ListRouteRouteImport } from './list/route'
 import { Route as IndexRouteImport } from './index'
 import { Route as SettingsIndexRouteImport } from './settings/index'
 import { Route as SettingsUploadTokensRouteImport } from './settings/upload-tokens'
+import { Route as SettingsTrashRouteImport } from './settings/trash'
 import { Route as SettingsStorageRouteImport } from './settings/storage'
 import { Route as SettingsUserRouteRouteImport } from './settings/user/route'
 import { Route as SettingsUserIndexRouteImport } from './settings/user/index'
@@ -58,6 +59,11 @@ const SettingsUploadTokensRoute = SettingsUploadTokensRouteImport.update({
   path: '/upload-tokens',
   getParentRoute: () => SettingsRouteRoute,
 } as any)
+const SettingsTrashRoute = SettingsTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => SettingsRouteRoute,
+} as any)
 const SettingsStorageRoute = SettingsStorageRouteImport.update({
   id: '/storage',
   path: '/storage',
@@ -97,6 +103,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
   '/settings/': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
@@ -110,6 +117,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
   '/settings': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
@@ -126,6 +134,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/settings/user': typeof SettingsUserRouteRouteWithChildren
   '/settings/storage': typeof SettingsStorageRoute
+  '/settings/trash': typeof SettingsTrashRoute
   '/settings/upload-tokens': typeof SettingsUploadTokensRoute
   '/settings/': typeof SettingsIndexRoute
   '/list/$space/$': typeof ListSpaceSplatRoute
@@ -143,6 +152,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/settings/user'
     | '/settings/storage'
+    | '/settings/trash'
     | '/settings/upload-tokens'
     | '/settings/'
     | '/list/$space/$'
@@ -156,6 +166,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/setup'
     | '/settings/storage'
+    | '/settings/trash'
     | '/settings/upload-tokens'
     | '/settings'
     | '/list/$space/$'
@@ -171,6 +182,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/settings/user'
     | '/settings/storage'
+    | '/settings/trash'
     | '/settings/upload-tokens'
     | '/settings/'
     | '/list/$space/$'
@@ -236,6 +248,13 @@ declare module '@tanstack/react-router' {
       path: '/upload-tokens'
       fullPath: '/settings/upload-tokens'
       preLoaderRoute: typeof SettingsUploadTokensRouteImport
+      parentRoute: typeof SettingsRouteRoute
+    }
+    '/settings/trash': {
+      id: '/settings/trash'
+      path: '/trash'
+      fullPath: '/settings/trash'
+      preLoaderRoute: typeof SettingsTrashRouteImport
       parentRoute: typeof SettingsRouteRoute
     }
     '/settings/storage': {
@@ -313,6 +332,7 @@ const SettingsUserRouteRouteWithChildren =
 interface SettingsRouteRouteChildren {
   SettingsUserRouteRoute: typeof SettingsUserRouteRouteWithChildren
   SettingsStorageRoute: typeof SettingsStorageRoute
+  SettingsTrashRoute: typeof SettingsTrashRoute
   SettingsUploadTokensRoute: typeof SettingsUploadTokensRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
 }
@@ -320,6 +340,7 @@ interface SettingsRouteRouteChildren {
 const SettingsRouteRouteChildren: SettingsRouteRouteChildren = {
   SettingsUserRouteRoute: SettingsUserRouteRouteWithChildren,
   SettingsStorageRoute: SettingsStorageRoute,
+  SettingsTrashRoute: SettingsTrashRoute,
   SettingsUploadTokensRoute: SettingsUploadTokensRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 }

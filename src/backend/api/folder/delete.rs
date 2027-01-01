@@ -1,8 +1,9 @@
-use axum::Json;
+use axum::{Json, extract::State};
 use serde::Deserialize;
-use tokio::fs;
 
-use crate::backend::{error::AppError, extractor::storage::StoragePath, state::AppState};
+use crate::backend::{
+  api::trash::move_to_trash, error::AppError, extractor::storage::Storage, state::AppState,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,20 +13,25 @@ pub struct DeleteFolderDto {
 
 #[axum::debug_handler(state = AppState)]
 pub async fn delete_folder(
-  StoragePath(local_path): StoragePath,
+  State(state): State<AppState>,
+  Storage {
+    path: local_path,
+    root,
+    config,
+  }: Storage,
   Json(dto): Json<DeleteFolderDto>,
 ) -> Result<(), AppError> {
   for target in dto.targets {
-    let local_path = local_path.safe_join(&target)?;
-    if !local_path.exists() {
-      log::error!("folder not found: {}", local_path.display());
+    let target_path = local_path.safe_join(&target)?;
+    if !target_path.exists() {
+      log::error!("folder not found: {}", target_path.display());
       continue;
     }
-    if local_path.is_file() {
-      log::error!("folder is a file: {}", local_path.display());
+    if target_path.is_file() {
+      log::error!("folder is a file: {}", target_path.display());
       continue;
     }
-    fs::remove_dir_all(&local_path).await?;
+    move_to_trash(&state, &config, &root, &target_path).await?;
   }
   Ok(())
 }
