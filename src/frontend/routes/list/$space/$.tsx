@@ -44,6 +44,7 @@ import {
   FolderOpen,
   FolderPen,
   FolderPlus,
+  FolderUp,
   Home,
   Link,
   MoreHorizontalIcon,
@@ -138,7 +139,7 @@ function FilePage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset search when navigating to another directory
   useEffect(() => setSearch(""), [path]);
   const searchTerm = search.trim().toLowerCase();
-  const { openFileDialog } = useFileUploadDialog();
+  const { openFileDialog, openFolderDialog } = useFileUploadDialog();
   const isMobile = useIsMobile();
   const list = useFileList({ path });
   const files = (list.data?.files ?? [])
@@ -208,6 +209,7 @@ function FilePage() {
       <ListContextMenu
         disabled={isMobile}
         onUpload={openFileDialog}
+        onUploadFolder={openFolderDialog}
         onCopyUploadCommand={handleCopyUploadCommand}
         onCreateFolder={() => setOpen({ type: "create-folder", file: null })}
         onCreateFile={(defaultName) =>
@@ -239,6 +241,7 @@ function FilePage() {
                 setSearch(value);
               }}
               onOpenFileUpload={openFileDialog}
+              onOpenFolderUpload={openFolderDialog}
               onCopyUploadCommand={handleCopyUploadCommand}
               onManageUploadToken={() => setUploadTokenPath(path)}
               onCreateFolder={() =>
@@ -361,6 +364,7 @@ interface FileToolbarProps {
   search: string;
   onSearchChange: (value: string) => void;
   onOpenFileUpload: () => void;
+  onOpenFolderUpload: () => void;
   onCopyUploadCommand: () => void;
   onManageUploadToken: () => void;
   onCreateFolder: () => void;
@@ -457,6 +461,10 @@ function FileToolbar(props: FileToolbarProps) {
                 <DropdownMenuItem onClick={props.onOpenFileUpload}>
                   <UploadIcon />
                   上传文件
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={props.onOpenFolderUpload}>
+                  <FolderUp />
+                  上传文件夹
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={props.onCopyUploadCommand}>
                   <Copy />

@@ -24,11 +24,17 @@ pub async fn upload_file(
   headers: axum::http::HeaderMap,
   body: axum::body::Bytes,
 ) -> Result<impl IntoResponse, AppError> {
-  if !local_path.0.exists()
-    && let Some(parent) = local_path.0.parent()
-    && !parent.exists()
-  {
-    return Err(AppError::new("Target directory does not exist"));
+  let create_dirs = headers
+    .get("X-Create-Dirs")
+    .is_some_and(|v| v == "1" || v == "true");
+  if !local_path.0.exists() {
+    if create_dirs {
+      fs::create_dir_all(&local_path.0).await?;
+    } else if let Some(parent) = local_path.0.parent()
+      && !parent.exists()
+    {
+      return Err(AppError::new("Target directory does not exist"));
+    }
   }
 
   let chunk_index: usize = headers

@@ -52,7 +52,11 @@ import { urlJoin } from "@/lib/urlJoin";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { type PreparedUpload, useFileUpload } from "./use-file-upload";
+import {
+  type PreparedUpload,
+  type UploadInputItem,
+  useFileUpload,
+} from "./use-file-upload";
 import { useIsMobile } from "./use-mobile";
 import { useWindowSize } from "./use-window-size";
 
@@ -91,6 +95,17 @@ function renamedUpload(file: File, reserved: Set<string>) {
   });
 }
 
+function renameFolderName(name: string, reserved: Set<string>) {
+  let index = 1;
+  let candidate = `${name} (${index})`;
+  while (reserved.has(candidate)) {
+    index += 1;
+    candidate = `${name} (${index})`;
+  }
+  reserved.add(candidate);
+  return candidate;
+}
+
 export function TaskProvider({ children }: { children: React.ReactNode }) {
   const { space, _splat } = useParams({ from: "/list/$space/$" });
   const path = urlJoin(space, _splat ?? "");
@@ -114,8 +129,11 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
 
   const {
     openFileDialog,
+    openFolderDialog,
     getInputProps,
+    getFolderInputProps,
     uploadFiles,
+    uploadEntries,
     cleanTasks,
     removeTask,
     retryTask,
@@ -123,7 +141,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
     tasks: uploadTasks,
   } = useFileUpload({
     path,
-    prepare: async (target, files) => {
+    prepare: async (target, items) => {
       try {
         const { files: existing } = await listFiles(target);
         const folderNames = new Set(
@@ -136,43 +154,112 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
           if (task.path === target && task.status === "in_progress")
             occupied.add(task.file.name);
         }
-        const names = new Set<string>();
-        const conflicts = new Set<string>();
-        const folders = new Set<string>();
-        for (const file of files) {
-          if (folderNames.has(file.name)) folders.add(file.name);
-          else if (occupied.has(file.name) || names.has(file.name))
-            conflicts.add(file.name);
-          names.add(file.name);
-        }
-        if (!conflicts.size && !folders.size) {
-          return files.map((file) => ({ file, replace: false }));
-        }
-        const choice = await new Promise<UploadConflictChoice>((resolve) =>
-          setConflict({
-            path: target,
-            names: [...conflicts],
-            folders: [...folders],
-            resolve,
-          }),
-        );
-        if (choice === "cancel") return [];
-        const reserved = new Set([...occupied, ...names]);
-        const allowed = new Map<string, PreparedUpload>();
-        for (const file of files) {
-          const existing = occupied.has(file.name);
-          const duplicate = allowed.has(file.name);
-          if (choice === "rename" && (existing || duplicate)) {
-            const renamed = renamedUpload(file, reserved);
-            allowed.set(renamed.name, { file: renamed, replace: false });
-          } else if (
-            !folders.has(file.name) &&
-            (choice === "replace" || !(existing || duplicate))
-          ) {
-            allowed.set(file.name, { file, replace: existing });
+
+        const nestedItems = items.filter((item) => !!item.relativeDir);
+        const flatItems = items.filter((item) => !item.relativeDir);
+
+        // 文件夹上传：按顶层目录检测冲突（如同名文件夹已存在则询问重命名/覆盖合并/跳过）
+        const preparedNested: PreparedUpload[] = [];
+        if (nestedItems.length > 0) {
+          const topDirs = new Set(
+            nestedItems.map((item) => item.relativeDir!.split("/")[0]),
+          );
+          const conflictingDirs = [...topDirs].filter((d) => occupied.has(d));
+          let dirChoice: UploadConflictChoice = "replace";
+          if (conflictingDirs.length > 0) {
+            dirChoice = await new Promise<UploadConflictChoice>((resolve) =>
+              setConflict({
+                path: target,
+                names: [],
+                folders: conflictingDirs,
+                resolve,
+              }),
+            );
+            if (dirChoice === "cancel") return [];
+          }
+          const reserved = new Set([...occupied, ...topDirs]);
+          const renamedDirs = new Map<string, string>();
+          for (const dir of conflictingDirs) {
+            if (dirChoice === "rename") {
+              renamedDirs.set(dir, renameFolderName(dir, reserved));
+            }
+          }
+          for (const item of nestedItems) {
+            const rel = item.relativeDir!;
+            const [top, ...rest] = rel.split("/");
+            const isConflicting = conflictingDirs.includes(top);
+            if (isConflicting && dirChoice === "skip") continue;
+            const finalTop = renamedDirs.get(top) ?? top;
+            const finalRel = [finalTop, ...rest].join("/");
+            preparedNested.push({
+              file: item.file,
+              replace: isConflicting && dirChoice === "replace",
+              targetPath: urlJoin(target, finalRel),
+              displayName: `${finalRel}/${item.file.name}`,
+              createDirs: true,
+            });
           }
         }
-        return [...allowed.values()];
+
+        const preparedFlat: PreparedUpload[] = [];
+        if (flatItems.length > 0) {
+          const files = flatItems.map((i) => i.file);
+          const names = new Set<string>();
+          const conflicts = new Set<string>();
+          const folders = new Set<string>();
+          for (const file of files) {
+            if (folderNames.has(file.name)) folders.add(file.name);
+            else if (occupied.has(file.name) || names.has(file.name))
+              conflicts.add(file.name);
+            names.add(file.name);
+          }
+          if (!conflicts.size && !folders.size) {
+            for (const file of files) {
+              preparedFlat.push({
+                file,
+                replace: false,
+                targetPath: target,
+              });
+            }
+          } else {
+            const choice = await new Promise<UploadConflictChoice>((resolve) =>
+              setConflict({
+                path: target,
+                names: [...conflicts],
+                folders: [...folders],
+                resolve,
+              }),
+            );
+            if (choice !== "cancel") {
+              const reserved = new Set([...occupied, ...names]);
+              const allowed = new Map<string, PreparedUpload>();
+              for (const file of files) {
+                const isExisting = occupied.has(file.name);
+                const duplicate = allowed.has(file.name);
+                if (choice === "rename" && (isExisting || duplicate)) {
+                  const renamed = renamedUpload(file, reserved);
+                  allowed.set(renamed.name, {
+                    file: renamed,
+                    replace: false,
+                    targetPath: target,
+                  });
+                } else if (
+                  !folders.has(file.name) &&
+                  (choice === "replace" || !(isExisting || duplicate))
+                ) {
+                  allowed.set(file.name, {
+                    file,
+                    replace: isExisting,
+                    targetPath: target,
+                  });
+                }
+              }
+              preparedFlat.push(...allowed.values());
+            }
+          }
+        }
+
+        return [...preparedNested, ...preparedFlat];
       } catch {
         toast.error("无法检查目标目录，请重试");
         return [];
@@ -187,7 +274,7 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
           onProgress(progress);
           if (progress.percent === 1) {
             queryClient.invalidateQueries({
-              queryKey: [QUERY_KEY, target],
+              queryKey: [QUERY_KEY],
             });
           }
         },
@@ -297,9 +384,18 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
             openFileDialog();
             handleSetOpen("upload-file");
           },
+          openFolderDialog: () => {
+            openFolderDialog();
+            handleSetOpen("upload-file");
+          },
           uploadFiles: (files: File[]) => {
             if (files.length === 0) return;
             void uploadFiles(files);
+            handleSetOpen("upload-file");
+          },
+          uploadEntries: (items: UploadInputItem[]) => {
+            if (items.length === 0) return;
+            void uploadEntries(items);
             handleSetOpen("upload-file");
           },
         }}
@@ -448,8 +544,8 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
                           />
                         </div>
                         <div className="flex flex-col gap-0.5">
-                          <p className="text-sm font-medium leading-none">
-                            {upload.file.name}
+                          <p className="text-sm font-medium leading-none break-all">
+                            {upload.displayName ?? upload.file.name}
                           </p>
                           <div className="flex items-center gap-2">
                             {upload.status === "in_progress" && (
@@ -677,7 +773,13 @@ export function TaskProvider({ children }: { children: React.ReactNode }) {
       <input
         {...getInputProps()}
         className="sr-only"
-        aria-label="Upload image file"
+        aria-label="Upload files"
+        tabIndex={-1}
+      />
+      <input
+        {...getFolderInputProps()}
+        className="sr-only"
+        aria-label="Upload folder"
         tabIndex={-1}
       />
     </DrawerContext.Provider>
@@ -696,10 +798,14 @@ const DrawerContext = createContext<{
 
 const FileUploadContext = createContext<{
   openFileDialog: () => void;
+  openFolderDialog: () => void;
   uploadFiles: (files: File[]) => void;
+  uploadEntries: (items: UploadInputItem[]) => void;
 }>({
   openFileDialog: () => {},
+  openFolderDialog: () => {},
   uploadFiles: () => {},
+  uploadEntries: () => {},
 });
 
 function formatNumber(num: number) {

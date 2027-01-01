@@ -16,6 +16,7 @@ import { useFileTransfer } from "./file-transfer";
 interface ListContextMenuProps {
   children: React.ReactNode;
   onUpload: () => void;
+  onUploadFolder: () => void;
   onCopyUploadCommand: () => void;
   onCreateFolder: () => void;
   onCreateFile: (defaultName?: string) => void;
@@ -62,6 +63,9 @@ export function ListContextMenu({
         )}
         <ContextMenuItem inset onClick={props.onUpload}>
           上传文件
+        </ContextMenuItem>
+        <ContextMenuItem inset onClick={props.onUploadFolder}>
+          上传文件夹
         </ContextMenuItem>
         <ContextMenuItem inset onClick={props.onCopyUploadCommand}>
           复制上传命令

@@ -1,14 +1,28 @@
 import { type InputHTMLAttributes, useRef, useState } from "react";
 import { v4 as uuid } from "uuid";
 
+export interface UploadInputItem {
+  file: File;
+  /** 相对于当前目录的子路径，如 "photos/2026"；普通单文件上传为空 */
+  relativeDir?: string;
+}
+
 export interface PreparedUpload {
   file: File;
   replace: boolean;
+  /** 最终上传的目标目录路径（已拼接 relativeDir） */
+  targetPath: string;
+  /** 队列展示名（文件夹上传时带相对路径） */
+  displayName?: string;
+  createDirs?: boolean;
 }
 
 interface UseFileUploadOptions {
   path: string;
-  prepare: (path: string, files: File[]) => Promise<PreparedUpload[]>;
+  prepare: (
+    path: string,
+    items: UploadInputItem[],
+  ) => Promise<PreparedUpload[]>;
   uploadFunc: (
     id: string,
     path: string,
@@ -33,11 +47,20 @@ interface UploadFileTask extends PreparedUpload {
   error?: string;
 }
 
+function relativeDirFromFile(file: File): string | undefined {
+  const rel = file.webkitRelativePath;
+  if (!rel) return undefined;
+  const parts = rel.split("/").filter(Boolean);
+  if (parts.length <= 1) return undefined;
+  return parts.slice(0, -1).join("/");
+}
+
 export function useFileUpload(options: UseFileUploadOptions) {
   const [tasks, setTasks] = useState<UploadFileTask[]>([]);
   const [checking, setChecking] = useState(false);
   const checkingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   const updateTask = (id: string, patch: Partial<UploadFileTask>) => {
     setTasks((previous) =>
@@ -48,7 +71,7 @@ export function useFileUpload(options: UseFileUploadOptions) {
   const runTask = (task: UploadFileTask) => {
     options.uploadFunc(
       task.id,
-      task.path,
+      task.targetPath,
       task,
       (progress) =>
         updateTask(task.id, {
@@ -65,26 +88,26 @@ export function useFileUpload(options: UseFileUploadOptions) {
     );
   };
 
-  const prepare = async (path: string, files: File[]) => {
-    if (checkingRef.current || files.length === 0) return [];
+  const prepare = async (path: string, items: UploadInputItem[]) => {
+    if (checkingRef.current || items.length === 0) return [];
     checkingRef.current = true;
     setChecking(true);
     try {
-      return await options.prepare(path, files);
+      return await options.prepare(path, items);
     } finally {
       checkingRef.current = false;
       setChecking(false);
     }
   };
 
-  const uploadFiles = async (files: File[]) => {
-    const path = options.path;
-    const approved = await prepare(path, files);
+  const uploadEntries = async (items: UploadInputItem[]) => {
+    const basePath = options.path;
+    const approved = await prepare(basePath, items);
     const newTasks = approved.map(
       (upload): UploadFileTask => ({
         id: uuid(),
         ...upload,
-        path,
+        path: upload.targetPath,
         status: "in_progress",
         percent: 0,
         uploaded: 0,
@@ -95,16 +118,27 @@ export function useFileUpload(options: UseFileUploadOptions) {
     return newTasks.length > 0;
   };
 
+  const uploadFiles = (files: File[]) =>
+    uploadEntries(
+      files.map((file) => ({
+        file,
+        relativeDir: relativeDirFromFile(file),
+      })),
+    );
+
   const retryTask = async (task: UploadFileTask) => {
     if (task.status !== "failed") return;
-    const approved = await prepare(task.path, [task.file]);
+    const approved = await prepare(task.targetPath, [{ file: task.file }]);
     if (approved.length === 0) return;
-    const restarted = {
+    const restarted: UploadFileTask = {
       ...task,
       ...approved[0],
-      status: "in_progress" as const,
+      createDirs: task.createDirs || approved[0].createDirs,
+      displayName: task.displayName,
+      status: "in_progress",
       percent: 0,
       uploaded: 0,
+      error: undefined,
     };
     updateTask(task.id, restarted);
     runTask(restarted);
@@ -129,10 +163,35 @@ export function useFileUpload(options: UseFileUploadOptions) {
     ref: inputRef,
   });
 
+  const getFolderInputProps = (
+    props: InputHTMLAttributes<HTMLInputElement> = {},
+  ): InputHTMLAttributes<HTMLInputElement> & {
+    ref: typeof folderInputRef;
+    webkitdirectory?: string;
+    directory?: string;
+  } => ({
+    ...props,
+    type: "file",
+    webkitdirectory: "",
+    directory: "",
+    multiple: true,
+    onChange: (event) => {
+      const files = Array.from(event.target.files ?? []).filter(
+        (f) => f.name !== ".DS_Store",
+      );
+      event.target.value = "";
+      void uploadFiles(files);
+    },
+    ref: folderInputRef,
+  });
+
   return {
     openFileDialog: () => inputRef.current?.click(),
+    openFolderDialog: () => folderInputRef.current?.click(),
     getInputProps,
+    getFolderInputProps,
     uploadFiles,
+    uploadEntries,
     tasks,
     checking,
     cleanTasks: () =>

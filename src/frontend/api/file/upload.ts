@@ -107,6 +107,9 @@ function uploadChunk(
       "X-Upload-Conflict",
       task.replace ? "replace" : "fail",
     );
+    if (task.createDirs) {
+      xhr.setRequestHeader("X-Create-Dirs", "1");
+    }
     xhr.setRequestHeader("X-Chunk-Index", String(chunk));
     xhr.setRequestHeader("X-Total-Chunks", String(totalChunks));
     xhr.setRequestHeader("X-File-Size", String(file.size));

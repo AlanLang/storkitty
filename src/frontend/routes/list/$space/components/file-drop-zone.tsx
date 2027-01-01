@@ -1,31 +1,87 @@
+import type { UploadInputItem } from "@/hooks/use-file-upload";
 import { useFileUploadDialog } from "@/hooks/use-task";
 import { cn } from "@/lib/utils";
 import { UploadIcon } from "lucide-react";
 import { type DragEvent, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 
-/** 只响应从系统拖入的文件，忽略页面内的文本 / 链接拖拽 */
+/** 只响应从系统拖入的文件或文件夹，忽略页面内的文本 / 链接拖拽 */
 function isFileDrag(e: DragEvent) {
   return Array.from(e.dataTransfer.types).includes("Files");
 }
 
-/** 从 drop 事件中取出文件，过滤掉文件夹（webkitGetAsEntry 只能在 drop 回调里同步调用） */
-function getDroppedFiles(e: DragEvent) {
-  const files: File[] = [];
-  let skippedFolders = 0;
+function readAllDirectoryEntries(
+  reader: FileSystemDirectoryReader,
+): Promise<FileSystemEntry[]> {
+  return new Promise((resolve, reject) => {
+    const results: FileSystemEntry[] = [];
+    const next = () => {
+      reader.readEntries((batch) => {
+        if (batch.length === 0) {
+          resolve(results);
+          return;
+        }
+        results.push(...batch);
+        next();
+      }, reject);
+    };
+    next();
+  });
+}
+
+function readEntryFile(entry: FileSystemFileEntry): Promise<File> {
+  return new Promise((resolve, reject) => entry.file(resolve, reject));
+}
+
+async function collectEntryItems(
+  entry: FileSystemEntry,
+  parentDir: string,
+): Promise<UploadInputItem[]> {
+  if (entry.isFile) {
+    if (entry.name === ".DS_Store") return [];
+    const file = await readEntryFile(entry as FileSystemFileEntry);
+    return [{ file, relativeDir: parentDir || undefined }];
+  }
+  if (entry.isDirectory) {
+    const dirEntry = entry as FileSystemDirectoryEntry;
+    const nextDir = parentDir ? `${parentDir}/${dirEntry.name}` : dirEntry.name;
+    const children = await readAllDirectoryEntries(dirEntry.createReader());
+    const collected: UploadInputItem[] = [];
+    for (const child of children) {
+      const sub = await collectEntryItems(child, nextDir);
+      collected.push(...sub);
+    }
+    return collected;
+  }
+  return [];
+}
+
+/** 同步取出所有拖拽条目（webkitGetAsEntry 只能在 drop 回调同步调用），再异步递归读取目录 */
+async function getDroppedItems(e: DragEvent): Promise<UploadInputItem[]> {
+  const entries: FileSystemEntry[] = [];
+  const fallbackFiles: File[] = [];
 
   for (const item of Array.from(e.dataTransfer.items)) {
     if (item.kind !== "file") continue;
     const entry = item.webkitGetAsEntry?.();
-    if (entry?.isDirectory) {
-      skippedFolders++;
-      continue;
+    if (entry) {
+      entries.push(entry);
+    } else {
+      const file = item.getAsFile();
+      if (file) fallbackFiles.push(file);
     }
-    const file = item.getAsFile();
-    if (file) files.push(file);
   }
 
-  return { files, skippedFolders };
+  if (entries.length === 0) {
+    return fallbackFiles.map((file) => ({ file }));
+  }
+
+  const results: UploadInputItem[] = [];
+  for (const entry of entries) {
+    const items = await collectEntryItems(entry, "");
+    results.push(...items);
+  }
+  return results;
 }
 
 export function FileDropZone({
@@ -35,7 +91,7 @@ export function FileDropZone({
   className?: string;
   children: ReactNode;
 }) {
-  const { uploadFiles } = useFileUploadDialog();
+  const { uploadEntries } = useFileUploadDialog();
   const [dragging, setDragging] = useState(false);
   // 拖拽经过子元素时会反复触发 enter / leave，用计数判断是否真正离开
   const dragDepth = useRef(0);
@@ -60,27 +116,32 @@ export function FileDropZone({
     if (dragDepth.current === 0) setDragging(false);
   };
 
-  const handleDrop = (e: DragEvent<HTMLElement>) => {
+  const handleDrop = async (e: DragEvent<HTMLElement>) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
 
-    const { files, skippedFolders } = getDroppedFiles(e);
-    if (skippedFolders > 0) {
-      toast.warning(`暂不支持上传文件夹，已跳过 ${skippedFolders} 个文件夹`);
+    try {
+      const items = await getDroppedItems(e);
+      if (items.length === 0) {
+        toast.info("拖入的文件夹为空，没有可上传的文件");
+        return;
+      }
+      uploadEntries(items);
+    } catch {
+      toast.error("读取拖入的文件失败，请重试");
     }
-    uploadFiles(files);
   };
 
   return (
     <section
-      aria-label="拖放文件到此处上传"
+      aria-label="拖放文件或文件夹到此处上传"
       className={cn("relative", className)}
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      onDrop={(e) => void handleDrop(e)}
     >
       {children}
       {dragging && (
@@ -88,7 +149,9 @@ export function FileDropZone({
           <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
             <UploadIcon className="h-8 w-8 text-primary" />
           </div>
-          <p className="font-medium text-foreground">释放以上传到当前目录</p>
+          <p className="font-medium text-foreground">
+            释放以上传文件或文件夹到当前目录
+          </p>
         </div>
       )}
     </section>
