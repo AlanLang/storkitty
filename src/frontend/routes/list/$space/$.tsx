@@ -1,5 +1,6 @@
 import { DirectoryUploadDialog } from "@/components/directory-upload-dialog";
 import { ShareCreateDialog } from "@/components/share-create-dialog";
+import { PrecisionCrosshairs } from "@/components/storkitty-mark";
 import { cloneFile } from "@/api/file/clone";
 import { compressDirectory } from "@/api/file/compress";
 import { extractFile } from "@/api/file/extract";
@@ -55,6 +56,7 @@ import {
   Check,
   FolderInput,
   FolderSearch,
+  Search,
   Share2,
   SquareCheckBig,
   SquarePen,
@@ -253,8 +255,8 @@ function FilePage() {
         onRefresh={handleRefresh}
         onSelectAll={selectAll}
       >
-        <SidebarInset className="flex-1 flex flex-col">
-          <div className="border-b p-4 flex items-center h-18 shrink-0">
+        <SidebarInset className="flex-1 flex flex-col bg-background">
+          <div className="flex h-16 shrink-0 items-center border-b border-border bg-background/90 px-4 backdrop-blur-xs">
             <FileToolbar
               search={search}
               recursiveSearch={recursiveSearch}
@@ -291,8 +293,15 @@ function FilePage() {
               }
             />
           </div>
-          <FileDropZone className="flex-1 p-4 flex flex-col gap-4">
-            <FileBreadcrumb />
+          <FileDropZone className="flex-1 p-4 sm:p-5 flex flex-col gap-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <FileBreadcrumb />
+              {!isRecursiveActive && !list.isLoading && (
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                  {visibleFiles.length} 项
+                </span>
+              )}
+            </div>
             {list.isPlaceholderData && <FetchingDrawer />}
             {isRecursiveActive ? (
               <RecursiveSearchList
@@ -329,6 +338,14 @@ function FilePage() {
                 list={list}
                 allRawFiles={files}
                 visibleFiles={visibleFiles}
+                sortField={sortField}
+                ascending={ascending}
+                onSort={(field) => {
+                  setAscending(
+                    field === sortField ? !ascending : field === "name",
+                  );
+                  setSortField(field);
+                }}
                 onDelete={handleDelete}
                 onRename={(file) => setOpen({ type: "rename", file })}
                 onEdit={(file) => setOpen({ type: "edit", file })}
@@ -461,11 +478,15 @@ interface FileToolbarProps {
 function FileToolbar(props: FileToolbarProps) {
   const { pending, pasteHere, pasteBlockedReason } = useFileTransfer();
   return (
-    <div className="w-full flex items-center justify-between gap-4">
-      <div className="flex-1 flex items-center gap-2">
-        <SidebarTrigger />
-        <div className="relative min-w-0 flex-1 flex items-center gap-1.5">
+    <div className="w-full flex items-center justify-between gap-3 sm:gap-4">
+      <div className="flex-1 flex items-center gap-2 min-w-0">
+        <SidebarTrigger className="rounded-[6px]" />
+        <div className="relative min-w-0 flex-1 max-w-xl flex items-center gap-1.5">
           <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
             <Input
               aria-label={
                 props.recursiveSearch ? "递归搜索子目录" : "搜索当前目录"
@@ -473,7 +494,7 @@ function FileToolbar(props: FileToolbarProps) {
               placeholder={
                 props.recursiveSearch ? "搜索当前目录及子目录" : "搜索文件"
               }
-              className="w-full pr-9"
+              className="h-9 w-full rounded-[6px] bg-muted/40 pl-8 pr-8 text-base sm:text-sm border-border/80 focus-visible:bg-background"
               value={props.search}
               onChange={(event) => props.onSearchChange(event.target.value)}
             />
@@ -483,16 +504,16 @@ function FileToolbar(props: FileToolbarProps) {
                 variant="ghost"
                 size="icon"
                 aria-label="清空搜索"
-                className="absolute right-0 top-0 size-9"
+                className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2 rounded-[5px]"
                 onClick={() => props.onSearchChange("")}
               >
-                <X />
+                <X className="h-3.5 w-3.5" />
               </Button>
             )}
           </div>
           <Button
             type="button"
-            variant={props.recursiveSearch ? "secondary" : "outline"}
+            variant="outline"
             size="icon"
             title={
               props.recursiveSearch
@@ -501,17 +522,26 @@ function FileToolbar(props: FileToolbarProps) {
             }
             aria-label="切换包含子目录搜索"
             aria-pressed={props.recursiveSearch}
-            className="shrink-0"
+            className={cn(
+              "h-9 w-9 shrink-0 rounded-[6px] transition-colors",
+              props.recursiveSearch
+                ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                : "border-border/80 bg-background text-muted-foreground hover:text-foreground",
+            )}
             onClick={props.onToggleRecursiveSearch}
           >
             <FolderSearch className="size-4" />
           </Button>
         </div>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 shrink-0">
         <ButtonGroup>
-          <Button variant="outline" onClick={props.onOpenFileUpload}>
-            <UploadIcon />
+          <Button
+            type="button"
+            className="sk-btn-ink h-9 rounded-l-[6px] rounded-r-none px-3.5 text-sm font-medium"
+            onClick={props.onOpenFileUpload}
+          >
+            <UploadIcon className="h-3.5 w-3.5" />
             上传
           </Button>
           <DropdownMenu>
@@ -520,7 +550,7 @@ function FileToolbar(props: FileToolbarProps) {
                 variant="outline"
                 size="icon"
                 aria-label="More Options"
-                className="focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-border"
+                className="h-9 w-9 rounded-l-none rounded-r-[6px] border-l-0 border-border/80 focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-border"
               >
                 <MoreHorizontalIcon />
               </Button>
@@ -732,6 +762,9 @@ function FileList({
   list,
   allRawFiles,
   visibleFiles,
+  sortField,
+  ascending,
+  onSort,
   onDelete,
   onRename,
   onEdit,
@@ -743,6 +776,9 @@ function FileList({
   list: ReturnType<typeof useFileList>;
   allRawFiles: FileInfo[];
   visibleFiles: FileInfo[];
+  sortField: SortField;
+  ascending: boolean;
+  onSort: (field: SortField) => void;
   onDelete: (items: FileInfo[]) => void;
   onRename: (file: FileInfo) => void;
   onEdit: (file: FileInfo) => void;
@@ -886,41 +922,78 @@ function FileList({
 
   return (
     <>
-      <ul
-        inert={isPlaceholderData}
-        data-testid="file-list"
+      <div
         className={cn(
-          "border rounded-md overflow-hidden transition-[border-color] duration-200",
-          allHidden && "border-transparent",
+          "relative border border-border bg-card transition-[border-color] duration-200",
+          allHidden && "border-transparent bg-transparent",
         )}
       >
-        {allRawFiles.map((file) => (
-          <FileListItem
-            path={path}
-            key={file.name}
-            file={file}
-            allFiles={visibleFiles}
-            selected={selected.has(file.name)}
-            isSelecting={isSelecting}
-            isLastVisible={file.name === lastVisibleName}
-            deleteState={fileDelete.getItemDeleteState(path, file.name)}
-            onClick={handleClick}
-            onToggleSelect={(e) =>
-              e.shiftKey
-                ? selectRange(file.name, orderedNames)
-                : toggleSelect(file.name)
-            }
-            onDelete={onDelete}
-            onRename={onRename}
-            onEdit={onEdit}
-            onPreview={onPreview}
-            onExtract={handleExtract}
-            onCompress={handleCompress}
-            onShare={onShare}
-            onClone={onClone}
-          />
-        ))}
-      </ul>
+        {!allHidden && <PrecisionCrosshairs subtle />}
+        {!allHidden && (
+          <div className="hidden md:flex items-center justify-between border-b border-border bg-muted/35 px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground select-none">
+            <button
+              type="button"
+              onClick={() => onSort("name")}
+              className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+            >
+              <span>名称</span>
+              {sortField === "name" && (
+                <span className="text-primary">{ascending ? "↑" : "↓"}</span>
+              )}
+            </button>
+            <div className="flex items-center gap-6 pr-14">
+              <button
+                type="button"
+                onClick={() => onSort("size")}
+                className="inline-flex w-20 justify-end items-center gap-1 hover:text-foreground transition-colors"
+              >
+                <span>大小</span>
+                {sortField === "size" && (
+                  <span className="text-primary">{ascending ? "↑" : "↓"}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => onSort("modified")}
+                className="inline-flex w-28 justify-end items-center gap-1 hover:text-foreground transition-colors"
+              >
+                <span>修改时间</span>
+                {sortField === "modified" && (
+                  <span className="text-primary">{ascending ? "↑" : "↓"}</span>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+        <ul inert={isPlaceholderData} data-testid="file-list">
+          {allRawFiles.map((file) => (
+            <FileListItem
+              path={path}
+              key={file.name}
+              file={file}
+              allFiles={visibleFiles}
+              selected={selected.has(file.name)}
+              isSelecting={isSelecting}
+              isLastVisible={file.name === lastVisibleName}
+              deleteState={fileDelete.getItemDeleteState(path, file.name)}
+              onClick={handleClick}
+              onToggleSelect={(e) =>
+                e.shiftKey
+                  ? selectRange(file.name, orderedNames)
+                  : toggleSelect(file.name)
+              }
+              onDelete={onDelete}
+              onRename={onRename}
+              onEdit={onEdit}
+              onPreview={onPreview}
+              onExtract={handleExtract}
+              onCompress={handleCompress}
+              onShare={onShare}
+              onClone={onClone}
+            />
+          ))}
+        </ul>
+      </div>
       {showEmptyAfterExit && (
         <div className="animate-in fade-in duration-300">
           <FileListEmpty />
@@ -1184,24 +1257,31 @@ function FileListItem({
                 >
                   {file.name}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="font-mono text-xs text-muted-foreground tabular-nums md:hidden">
                   {file.fileType === "folder"
-                    ? `${file.items || 0} 项目`
+                    ? `${file.items || 0} 项`
                     : file.size != null
                       ? formatFileSize(file.size)
                       : "未知大小"}
                 </p>
               </div>
             </div>
-            <div className="flex items-center space-x-3 sm:space-x-4">
+            <div className="flex items-center gap-3 md:gap-6">
               {isConfirming && (
-                <span className="rounded-full bg-destructive/12 text-destructive px-2 py-0.5 text-[11px] font-medium shrink-0 animate-in fade-in zoom-in-95 duration-150">
+                <span className="rounded-[4px] bg-destructive/12 text-destructive px-2 py-0.5 text-[11px] font-medium shrink-0 animate-in fade-in zoom-in-95 duration-150">
                   {isNonEmptyFolder(file)
                     ? `含 ${file.items} 项 · 待删除`
                     : "待删除"}
                 </span>
               )}
-              <div className="text-xs text-muted-foreground">
+              <div className="hidden md:block w-20 text-right font-mono text-xs text-muted-foreground tabular-nums shrink-0">
+                {file.fileType === "folder"
+                  ? `${file.items || 0} 项`
+                  : file.size != null
+                    ? formatFileSize(file.size)
+                    : "—"}
+              </div>
+              <div className="font-mono text-xs text-muted-foreground tabular-nums md:w-28 md:text-right shrink-0">
                 <TimeDisplay timeString={file.modified} />
               </div>
               <div className="flex items-center opacity-100 md:opacity-0 md:group-hover:opacity-100 [&:has([data-state=open])]:opacity-100 transition-opacity">
@@ -1209,7 +1289,7 @@ function FileListItem({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 p-0"
+                    className="h-8 w-8 rounded-[6px] p-0"
                     onClick={(e) => e.stopPropagation()}
                     data-testid={`file-more-actions-button-${file.name}`}
                   >
@@ -1278,72 +1358,76 @@ function RecursiveSearchList({
   }
 
   return (
-    <div className="space-y-2">
-      <div className="text-xs text-muted-foreground px-1">
+    <div className="space-y-2.5">
+      <div className="font-mono text-xs text-muted-foreground px-0.5 tabular-nums">
         找到 {results.length} 个匹配项
         {truncated ? "（结果过多，仅展示前 100 条）" : ""}
       </div>
-      <ul className="border rounded-md overflow-hidden divide-y divide-border">
-        {results.map((item) => {
-          const key = `${item.parentPath}/${item.name}`;
-          const targetDir = item.parentPath
-            ? urlJoin(basePath, item.parentPath)
-            : basePath;
-          const folderSplat = [baseSplat, item.parentPath, item.name]
-            .filter(Boolean)
-            .join("/");
-          const parentSplat = [baseSplat, item.parentPath]
-            .filter(Boolean)
-            .join("/");
+      <div className="relative border border-border bg-card">
+        <PrecisionCrosshairs subtle />
+        <ul className="divide-y divide-border">
+          {results.map((item) => {
+            const key = `${item.parentPath}/${item.name}`;
+            const targetDir = item.parentPath
+              ? urlJoin(basePath, item.parentPath)
+              : basePath;
+            const folderSplat = [baseSplat, item.parentPath, item.name]
+              .filter(Boolean)
+              .join("/");
+            const parentSplat = [baseSplat, item.parentPath]
+              .filter(Boolean)
+              .join("/");
 
-          return (
-            <li
-              key={key}
-              className="flex items-center justify-between p-3 hover:bg-muted/50 gap-3"
-            >
-              <button
-                type="button"
-                className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                onClick={() => {
-                  if (item.fileType === FileType.Folder) {
-                    onOpenFolder(folderSplat);
-                  } else {
-                    onPreviewFile(item, targetDir);
-                  }
-                }}
+            return (
+              <li
+                key={key}
+                className="flex items-center justify-between p-3 hover:bg-muted/50 gap-3"
               >
-                <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded bg-muted">
-                  <FileIcon fileInfo={item} />
+                <button
+                  type="button"
+                  className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                  onClick={() => {
+                    if (item.fileType === FileType.Folder) {
+                      onOpenFolder(folderSplat);
+                    } else {
+                      onPreviewFile(item, targetDir);
+                    }
+                  }}
+                >
+                  <div className="w-8 h-8 shrink-0 flex items-center justify-center rounded-[5px] bg-muted">
+                    <FileIcon fileInfo={item} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium truncate">{item.name}</p>
+                    <p className="font-mono text-xs text-muted-foreground truncate tabular-nums">
+                      {item.parentPath ? `./${item.parentPath}` : "当前目录"}
+                      {item.fileType === FileType.File && item.size != null
+                        ? ` · ${formatFileSize(item.size)}`
+                        : ""}
+                    </p>
+                  </div>
+                </button>
+                <div className="flex items-center gap-3 shrink-0">
+                  {item.parentPath && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="rounded-[6px]"
+                      onClick={() => onOpenFolder(parentSplat)}
+                    >
+                      定位目录
+                    </Button>
+                  )}
+                  <div className="font-mono text-xs text-muted-foreground tabular-nums">
+                    <TimeDisplay timeString={item.modified} />
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium truncate">{item.name}</p>
-                  <p className="text-xs text-muted-foreground truncate">
-                    {item.parentPath ? `./${item.parentPath}` : "当前目录"}
-                    {item.fileType === FileType.File && item.size != null
-                      ? ` · ${formatFileSize(item.size)}`
-                      : ""}
-                  </p>
-                </div>
-              </button>
-              <div className="flex items-center gap-3 shrink-0">
-                {item.parentPath && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onOpenFolder(parentSplat)}
-                  >
-                    定位目录
-                  </Button>
-                )}
-                <div className="text-xs text-muted-foreground">
-                  <TimeDisplay timeString={item.modified} />
-                </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
     </div>
   );
 }

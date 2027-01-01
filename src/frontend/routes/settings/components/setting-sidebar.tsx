@@ -1,5 +1,5 @@
 "use client";
-import { Button } from "@/components/ui/button";
+import { StorkittyMark } from "@/components/storkitty-mark";
 import {
   Sidebar,
   SidebarContent,
@@ -7,11 +7,11 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarMenu,
-  SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp } from "@/hooks/use-app";
+import { cn } from "@/lib/utils";
 import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -22,6 +22,7 @@ import {
   User,
 } from "lucide-react";
 import type * as React from "react";
+
 const settingsNav = [
   {
     title: "用户设置",
@@ -58,40 +59,72 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const version = appInfo.version;
 
   return (
-    <Sidebar collapsible="offcanvas" className="z-0 border-none" {...props}>
-      <div className="flex items-center justify-between p-4 h-18">
-        <div className="flex items-center space-x-2">
-          <HardDrive className="h-6 w-6 text-primary" />
-          <h1 data-testid="app-title" className="text-xl font-semibold">
-            Storkitty
-          </h1>
-          {version && (
-            <span className="text-xs text-muted-foreground font-medium px-1.5 py-0.5 bg-muted/60 rounded border border-border/50 translate-y-0.5">
-              v{version}
-            </span>
-          )}
+    <Sidebar
+      collapsible="offcanvas"
+      className="z-0 border-r border-sidebar-border"
+      {...props}
+    >
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-sidebar-border px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <StorkittyMark size="sm" />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1
+              data-testid="app-title"
+              className="truncate text-[15px] font-semibold tracking-tight text-sidebar-foreground"
+            >
+              Storkitty
+            </h1>
+            {version && (
+              <span className="shrink-0 rounded-[4px] border border-sidebar-border bg-background/80 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                v{version}
+              </span>
+            )}
+          </div>
         </div>
-        <ThemeSwitch className="translate-y-0.5" />
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-sidebar-border bg-background/80">
+          <ThemeSwitch className="h-7 w-7 rounded-[5px]" />
+        </div>
       </div>
 
-      <SidebarContent>
+      <SidebarContent className="px-2 py-3">
         <SidebarGroup>
-          <SidebarGroupContent className="flex flex-col gap-2">
-            <SidebarMenu>
+          <div className="mb-2 px-2 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            系统设置
+          </div>
+          <SidebarGroupContent className="flex flex-col gap-1">
+            <SidebarMenu className="gap-1">
               {settingsNav.map((item) => {
                 const isActive = !!matchRoute({ to: item.href, fuzzy: true });
 
                 return (
                   <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton
-                      tooltip={item.title}
+                    <button
+                      type="button"
                       onClick={() => navigate({ to: item.href })}
-                      isActive={isActive}
-                      className="data-[active=true]:bg-primary data-[active=true]:text-primary-foreground"
+                      className={cn(
+                        "group relative flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        isActive
+                          ? "border border-sidebar-border bg-background font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                          : "border border-transparent text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+                      )}
                     >
-                      {item.icon && <item.icon />}
+                      {isActive && (
+                        <span
+                          className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r-full"
+                          style={{ backgroundColor: "var(--sk-teal)" }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <item.icon
+                        className={cn(
+                          "h-4 w-4 shrink-0 transition-colors",
+                          isActive
+                            ? "text-primary"
+                            : "text-muted-foreground group-hover:text-foreground",
+                        )}
+                      />
                       <span>{item.title}</span>
-                    </SidebarMenuButton>
+                    </button>
                   </SidebarMenuItem>
                 );
               })}
@@ -100,32 +133,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarGroup>
       </SidebarContent>
 
-      <SidebarFooter className="p-4">
-        <Button
-          variant="outline"
-          className="w-full justify-start gap-3 h-12 relative overflow-hidden group
-                     border-2 border-primary/20 hover:border-primary/40
-                     bg-gradient-to-r from-primary/5 via-primary/10 to-primary/5
-                     hover:from-primary/10 hover:via-primary/20 hover:to-primary/10
-                     transition-all duration-300 ease-out
-                     hover:shadow-lg hover:shadow-primary/20
-                     font-medium text-base"
+      <SidebarFooter className="border-t border-sidebar-border p-3">
+        <button
+          type="button"
           onClick={() => navigate({ to: "/" })}
+          className="group flex h-10 w-full items-center justify-center gap-2 rounded-[6px] border border-sidebar-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-sidebar-accent/70 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <div
-            className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent 
-                          translate-x-[-100%] group-hover:translate-x-[100%] 
-                          transition-transform duration-700 ease-out"
-          />
-          <ChevronLeft
-            className="h-5 w-5 transition-transform duration-300 
-                                  group-hover:-translate-x-1 group-hover:scale-110
-                                  relative z-10"
-          />
-          <span className="relative z-10 group-hover:translate-x-0.5 transition-transform duration-300">
-            返回主页
-          </span>
-        </Button>
+          <ChevronLeft className="h-4 w-4 text-muted-foreground transition-transform duration-150 group-hover:-translate-x-0.5 group-hover:text-foreground" />
+          <span>返回文件空间</span>
+        </button>
       </SidebarFooter>
     </Sidebar>
   );

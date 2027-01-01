@@ -1,4 +1,5 @@
 import { login, loginSchema, type LoginDto } from "@/api/auth/login";
+import { type KittyMood, StorkittyMark } from "@/components/storkitty-mark";
 import {
   Form,
   FormControl,
@@ -30,7 +31,6 @@ import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
-type KittyMood = "idle" | "shy" | "peek";
 type OrbitMode =
   | "idle"
   | "typing"
@@ -86,54 +86,6 @@ function computeOrbitStatus(params: {
 function distDeg(a: number, b: number): number {
   const diff = Math.abs(a - b) % 360;
   return diff > 180 ? 360 - diff : diff;
-}
-
-function StorkittyMark({ mood }: { mood: KittyMood }) {
-  return (
-    <div
-      className="sk-brand-mark flex h-10 w-10 shrink-0 items-center justify-center rounded-[7px] transition-[transform,box-shadow] duration-200 hover:scale-[1.04]"
-      style={{
-        backgroundColor: "var(--sk-l-teal-soft)",
-        border: "1px solid var(--sk-l-teal-border)",
-        color: "var(--sk-l-teal)",
-      }}
-      data-mood={mood}
-      aria-hidden="true"
-    >
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M5 10.5V5.6a.6.6 0 0 1 1-.45L9.2 8h5.6L18 5.15a.6.6 0 0 1 1 .45v4.9" />
-        <rect x="3.5" y="10" width="17" height="10" rx="3" />
-        <line x1="3.5" y1="16.5" x2="20.5" y2="16.5" strokeOpacity="0.32" />
-        <circle
-          className="sk-kitty-eye sk-kitty-eye-left"
-          cx="9"
-          cy="13.2"
-          r="1.15"
-          fill="currentColor"
-          stroke="none"
-        />
-        <circle
-          className="sk-kitty-eye sk-kitty-eye-right"
-          cx="15"
-          cy="13.2"
-          r="1.15"
-          fill="currentColor"
-          stroke="none"
-        />
-        <path className="sk-kitty-paw" d="M8.5 18.3h7" strokeWidth="1.6" />
-      </svg>
-    </div>
-  );
 }
 
 function LoginFormMessage({ className, ...props }: React.ComponentProps<"p">) {

@@ -1,5 +1,5 @@
 import { getStorageStats } from "@/api/storage";
-import { Button } from "@/components/ui/button";
+import { StorkittyMark } from "@/components/storkitty-mark";
 import {
   Sidebar,
   SidebarContent,
@@ -8,9 +8,10 @@ import {
 import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp } from "@/hooks/use-app";
 import { formatFileSize } from "@/lib/file";
+import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Folder, HardDrive, Trash2 } from "lucide-react";
+import { Folder, Trash2 } from "lucide-react";
 import { NavUser } from "./nav-user";
 
 export function FileListSidebar() {
@@ -28,80 +29,134 @@ export function FileListSidebar() {
     activeStats && activeStats.totalBytes > 0
       ? Math.min(100, (activeStats.usedBytes / activeStats.totalBytes) * 100)
       : 0;
+  const isCriticalUsage = usedPercent >= 92;
+  const isHighUsage = usedPercent >= 80 && !isCriticalUsage;
 
   return (
-    <Sidebar collapsible="offcanvas" className="z-0">
-      <div className="flex items-center justify-between border-b p-4 h-18">
-        <div className="flex items-center space-x-2">
-          <HardDrive className="h-6 w-6 text-primary" />
-          <h1 data-testid="app-title" className="text-xl font-semibold">
-            Storkitty
-          </h1>
-          {version && (
-            <span className="text-xs text-muted-foreground font-medium px-1.5 py-0.5 bg-muted/60 rounded border border-border/50 translate-y-0.5">
-              v{version}
-            </span>
-          )}
+    <Sidebar
+      collapsible="offcanvas"
+      className="z-0 border-r border-sidebar-border"
+    >
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-sidebar-border px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <StorkittyMark size="sm" />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1
+              data-testid="app-title"
+              className="truncate text-[15px] font-semibold tracking-tight text-sidebar-foreground"
+            >
+              Storkitty
+            </h1>
+            {version && (
+              <span className="shrink-0 rounded-[4px] border border-sidebar-border bg-background/80 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-muted-foreground tabular-nums">
+                v{version}
+              </span>
+            )}
+          </div>
         </div>
-        <ThemeSwitch className="translate-y-0.5" />
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-sidebar-border bg-background/80">
+          <ThemeSwitch className="h-7 w-7 rounded-[5px]" />
+        </div>
       </div>
 
-      <SidebarContent className="space-y-2 p-4 gap-0">
-        <div className="text-xs font-medium text-muted-foreground mb-2 px-2">
+      <SidebarContent className="gap-0 px-3 py-4">
+        <div className="mb-2 px-2 font-mono text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           存储目录
         </div>
-        {appInfo.storages?.map((storage) => {
-          const isSelected = space === storage.path;
+        <nav className="flex flex-col gap-1" aria-label="存储目录列表">
+          {appInfo.storages?.map((storage) => {
+            const isSelected = space === storage.path;
 
-          return (
-            <Button
-              key={storage.name}
-              variant={isSelected ? "default" : "ghost"}
-              className="w-full justify-start gap-2"
-              onClick={() =>
-                navigate({
-                  to: "/list/$space/$",
-                  params: { space: storage.path },
-                })
-              }
-              title={storage.name}
-            >
-              {storage.icon ? (
-                <span className="text-lg pt-0.5">{storage.icon}</span>
-              ) : (
-                <Folder className="h-4 w-4" />
-              )}
-              {storage.name}
-            </Button>
-          );
-        })}
-        <div className="pt-4 mt-4 border-t">
-          <Button
-            variant="ghost"
-            className="w-full justify-start gap-2 text-muted-foreground hover:text-foreground"
+            return (
+              <button
+                type="button"
+                key={storage.name}
+                onClick={() =>
+                  navigate({
+                    to: "/list/$space/$",
+                    params: { space: storage.path },
+                  })
+                }
+                title={storage.name}
+                className={cn(
+                  "group relative flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected
+                    ? "border border-sidebar-border bg-background font-medium text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                    : "border border-transparent text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+                )}
+              >
+                {isSelected && (
+                  <span
+                    className="absolute top-1.5 bottom-1.5 left-0 w-[2.5px] rounded-r-full"
+                    style={{ backgroundColor: "var(--sk-teal)" }}
+                    aria-hidden="true"
+                  />
+                )}
+                {storage.icon ? (
+                  <span className="shrink-0 text-base leading-none">
+                    {storage.icon}
+                  </span>
+                ) : (
+                  <Folder
+                    className={cn(
+                      "h-4 w-4 shrink-0 transition-colors",
+                      isSelected
+                        ? "text-primary"
+                        : "text-muted-foreground group-hover:text-foreground",
+                    )}
+                  />
+                )}
+                <span className="min-w-0 flex-1 truncate">{storage.name}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-4 border-t border-sidebar-border pt-3">
+          <button
+            type="button"
             onClick={() => navigate({ to: "/settings/trash" })}
+            className="flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/70 hover:text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Trash2 className="h-4 w-4" />
-            回收站
-          </Button>
+            <Trash2 className="h-4 w-4 shrink-0" />
+            <span>回收站</span>
+          </button>
         </div>
       </SidebarContent>
 
-      <SidebarFooter className="border-t space-y-2">
+      <SidebarFooter className="gap-2 border-t border-sidebar-border p-3">
         {activeStats && activeStats.totalBytes > 0 && (
-          <div className="px-2 pt-2 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>磁盘空间</span>
-              <span className="tabular-nums">{usedPercent.toFixed(0)}%</span>
+          <div className="border border-sidebar-border bg-background/70 px-3 py-2.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">磁盘空间</span>
+              <span
+                className={cn(
+                  "font-mono text-[11.5px] font-medium tabular-nums",
+                  isCriticalUsage
+                    ? "text-destructive"
+                    : isHighUsage
+                      ? "text-amber-600 dark:text-amber-400"
+                      : "text-foreground",
+                )}
+              >
+                {usedPercent.toFixed(0)}%
+              </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+            <div className="h-1.5 w-full overflow-hidden bg-muted">
               <div
-                className="h-full rounded-full bg-primary transition-all"
+                className={cn(
+                  "h-full transition-all duration-300",
+                  isCriticalUsage
+                    ? "bg-destructive"
+                    : isHighUsage
+                      ? "bg-amber-500"
+                      : "bg-primary",
+                )}
                 style={{ width: `${usedPercent}%` }}
               />
             </div>
-            <p className="text-[11px] text-muted-foreground tabular-nums">
-              已用 {formatFileSize(activeStats.usedBytes)} / 共{" "}
+            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {formatFileSize(activeStats.usedBytes)} /{" "}
               {formatFileSize(activeStats.totalBytes)}
             </p>
           </div>

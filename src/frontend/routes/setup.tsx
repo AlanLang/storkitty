@@ -5,14 +5,11 @@ import {
   type SetupUserDto,
   setupUserSchema,
 } from "@/api/auth/setup";
-import { Button } from "@/components/ui/button";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  PrecisionCrosshairs,
+  StorkittyMark,
+} from "@/components/storkitty-mark";
+import { Button } from "@/components/ui/button";
 import {
   Form,
   FormControl,
@@ -22,6 +19,7 @@ import {
   useFormField,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { ThemeSwitch } from "@/components/ui/theme-switch-button";
 import { useApp, useSetInitialed } from "@/hooks/use-app";
 import { cn } from "@/lib/utils";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -54,17 +52,94 @@ function RouteComponent() {
     return <Navigate to="/login" />;
   }
 
+  const hostLabel =
+    typeof window !== "undefined" && window.location.host
+      ? window.location.host
+      : "storkitty";
+
   return (
-    <div className="flex justify-center items-center h-screen">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1 text-center">
-          <CardTitle className="text-2xl title">系统初始化</CardTitle>
-          <CardDescription>请完成系统初始化</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <SetupForm />
-        </CardContent>
-      </Card>
+    <div className="sk-login-stage relative flex min-h-dvh w-full flex-col overflow-x-hidden">
+      <div
+        className="sk-login-grid-base pointer-events-none fixed inset-0"
+        aria-hidden="true"
+      />
+      <div
+        className="sk-login-ambient-top pointer-events-none fixed top-[-120px] left-1/2 h-[260px] w-[560px] -translate-x-1/2"
+        aria-hidden="true"
+      />
+      <div
+        className="sk-login-vignette pointer-events-none fixed inset-0"
+        aria-hidden="true"
+      />
+
+      <header
+        className="relative z-10 flex items-center justify-between px-4 py-3 sm:px-6"
+        style={{
+          borderBottom: "1px solid var(--sk-l-border)",
+          backgroundColor:
+            "color-mix(in srgb, var(--sk-l-bg) 84%, transparent)",
+          backdropFilter: "blur(8px)",
+        }}
+      >
+        <div
+          className="flex min-w-0 items-center gap-2.5 font-mono text-xs"
+          style={{ color: "var(--sk-l-muted-fg)" }}
+        >
+          <span
+            className="h-[7px] w-[7px] shrink-0 rounded-full"
+            style={{ backgroundColor: "var(--sk-l-teal)" }}
+            aria-hidden="true"
+          />
+          <span className="truncate">{hostLabel}</span>
+          <span className="opacity-40">/</span>
+          <span className="shrink-0">setup</span>
+        </div>
+        <div
+          className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[6px]"
+          style={{
+            border: "1px solid var(--sk-l-border)",
+            backgroundColor: "var(--sk-l-card)",
+          }}
+        >
+          <ThemeSwitch className="h-8 w-8 rounded-[6px]" />
+        </div>
+      </header>
+
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div
+          className="relative w-full max-w-[440px]"
+          style={{
+            backgroundColor: "var(--sk-l-card)",
+            border: "1px solid var(--sk-l-border)",
+            boxShadow: "var(--sk-l-shadow)",
+          }}
+        >
+          <PrecisionCrosshairs active />
+          <div
+            className="flex items-center gap-3.5 px-5 py-[18px] sm:px-6 sm:py-5"
+            style={{ borderBottom: "1px solid var(--sk-l-border)" }}
+          >
+            <StorkittyMark />
+            <div className="min-w-0">
+              <h1
+                className="truncate text-base font-semibold tracking-tight"
+                style={{ color: "var(--sk-l-fg)" }}
+              >
+                初始化 Storkitty
+              </h1>
+              <p
+                className="mt-0.5 truncate text-[12.5px]"
+                style={{ color: "var(--sk-l-muted-fg)" }}
+              >
+                创建管理员账户并配置首个存储目录
+              </p>
+            </div>
+          </div>
+          <div className="px-5 py-5 sm:px-6 sm:py-6">
+            <SetupForm />
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
@@ -359,7 +434,7 @@ function SetupUserForm({
           )}
         />
 
-        <Button className="w-full rounded-xl" type="submit">
+        <Button className="sk-btn-ink h-10 w-full rounded-[6px]" type="submit">
           下一步
         </Button>
       </form>
@@ -470,7 +545,7 @@ function SetupStorageForm({
           )}
         />
 
-        <Button className="w-full rounded-xl" type="submit">
+        <Button className="sk-btn-ink h-10 w-full rounded-[6px]" type="submit">
           {pending ? <Loader className="w-4 h-4 animate-spin" /> : "完成"}
         </Button>
 

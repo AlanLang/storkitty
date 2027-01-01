@@ -1,4 +1,5 @@
 import type { UploadInputItem } from "@/hooks/use-file-upload";
+import { PrecisionCrosshairs } from "@/components/storkitty-mark";
 import { useFileUploadDialog } from "@/hooks/use-task";
 import { cn } from "@/lib/utils";
 import { UploadIcon } from "lucide-react";
@@ -145,13 +146,29 @@ export function FileDropZone({
     >
       {children}
       {dragging && (
-        <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-primary bg-background/80 backdrop-blur-xs">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
-            <UploadIcon className="h-8 w-8 text-primary" />
+        <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center bg-background/85 backdrop-blur-xs">
+          <div className="relative flex h-full w-full flex-col items-center justify-center gap-3 border border-primary/35 bg-background/60">
+            <div className="sk-drop-beam" aria-hidden="true" />
+            <PrecisionCrosshairs active />
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-[7px]"
+              style={{
+                backgroundColor: "var(--sk-teal-soft)",
+                border: "1px solid var(--sk-teal-border)",
+                color: "var(--sk-teal)",
+              }}
+            >
+              <UploadIcon className="h-5 w-5" />
+            </div>
+            <div className="text-center">
+              <p className="text-sm font-semibold tracking-tight text-foreground">
+                释放以上传到当前目录
+              </p>
+              <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                支持单个文件、多文件与整个文件夹
+              </p>
+            </div>
           </div>
-          <p className="font-medium text-foreground">
-            释放以上传文件或文件夹到当前目录
-          </p>
         </div>
       )}
     </section>

@@ -11,13 +11,13 @@ function SettingsLayout() {
   return (
     <AuthRouter>
       <SidebarProvider>
-        <div className="flex h-screen w-full">
+        <div className="flex h-dvh w-full">
           <AppSidebar />
-          <main className="flex-1 overflow-auto bg-sidebar flex flex-col">
-            <div className="p-2">
-              <SidebarTrigger className="" />
+          <main className="flex flex-1 flex-col overflow-hidden bg-background">
+            <div className="flex h-16 shrink-0 items-center border-b border-border bg-background/90 px-4 backdrop-blur-xs">
+              <SidebarTrigger className="rounded-[6px]" />
             </div>
-            <div className="bg-background flex-1 rounded-l-lg">
+            <div className="flex-1 overflow-auto bg-background">
               <Outlet />
             </div>
           </main>

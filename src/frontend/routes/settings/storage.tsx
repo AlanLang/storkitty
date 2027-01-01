@@ -45,16 +45,19 @@ function RouteComponent() {
   }
 
   return (
-    <div className="p-8">
+    <div className="p-6 sm:p-8">
       {/* Header */}
-      <div className="mb-8 flex items-start justify-between">
+      <div className="mb-7 flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold">存储管理</h1>
-          <p className="text-muted-foreground mt-2">
+          <h1 className="text-2xl font-semibold tracking-tight">存储管理</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
             管理您的存储空间，配置文件上传和访问规则
           </p>
         </div>
-        <Button onClick={() => setEditingStorage("new")}>
+        <Button
+          className="sk-btn-ink h-9 rounded-[6px] px-3.5 text-sm font-medium shrink-0"
+          onClick={() => setEditingStorage("new")}
+        >
           <PlusIcon className="size-4" />
           添加存储
         </Button>
