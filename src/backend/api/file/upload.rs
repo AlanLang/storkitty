@@ -19,6 +19,7 @@ pub async fn upload_file(
   Storage {
     path: local_path,
     root,
+    config,
   }: Storage,
   headers: axum::http::HeaderMap,
   body: axum::body::Bytes,
@@ -57,6 +58,15 @@ pub async fn upload_file(
     .to_string();
   if !utils::validate::validate_upload_filename(&filename) {
     return Err(AppError::new("文件名不合法"));
+  }
+
+  let declared_size = headers
+    .get("X-File-Size")
+    .and_then(|h| h.to_str().ok())
+    .and_then(|s| s.parse::<u64>().ok())
+    .or_else(|| (total_chunks == 1).then_some(body.len() as u64));
+  if let Err(msg) = config.validate_upload(&filename, declared_size) {
+    return Ok((StatusCode::BAD_REQUEST, msg).into_response());
   }
 
   // Calculate chunk hash
@@ -143,8 +153,15 @@ pub async fn upload_file(
       .open(&output_path)
       .await?;
 
+    let mut total_written: u64 = 0;
     for path in found_chunks.iter().flatten() {
       let chunk_data = fs::read(path).await?;
+      total_written += chunk_data.len() as u64;
+      if let Err(msg) = config.validate_upload(&filename, Some(total_written)) {
+        drop(final_file);
+        let _ = fs::remove_dir_all(&file_chunks_dir).await;
+        return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+      }
       final_file.write_all(&chunk_data).await?;
     }
 
@@ -196,7 +213,11 @@ pub struct AbortFileDto {
 
 #[axum::debug_handler(state = AppState)]
 pub async fn abort_file(
-  Storage { path: _, root }: Storage,
+  Storage {
+    path: _,
+    root,
+    config: _,
+  }: Storage,
   Json(dto): Json<AbortFileDto>,
 ) -> Result<impl IntoResponse, AppError> {
   // 这里会 remove_dir_all，文件名带 `..` 能删掉整个存储目录

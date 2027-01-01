@@ -46,14 +46,12 @@ async fn generate_upload_token(
   let token = Uuid::new_v4().to_string();
 
   let mut tokens = state.upload_tokens.lock().await;
-  tokens.retain(|_, entry| !entry.used && entry.created_at.elapsed().as_secs() <= 3600);
+  tokens.retain(|_, entry| entry.created_at.elapsed().as_secs() <= 3600);
   tokens.insert(
     token.clone(),
     UploadTokenEntry {
       path: dto.path,
       created_at: std::time::Instant::now(),
-      used: false,
-      uploading_filename: None,
     },
   );
 
@@ -87,9 +85,7 @@ async fn get_upload_script(
   let path = {
     let tokens = state.upload_tokens.lock().await;
     match tokens.get(&token) {
-      Some(entry) if !entry.used && entry.created_at.elapsed().as_secs() <= 3600 => {
-        Some(entry.path.clone())
-      }
+      Some(entry) if entry.created_at.elapsed().as_secs() <= 3600 => Some(entry.path.clone()),
       _ => None,
     }
   };

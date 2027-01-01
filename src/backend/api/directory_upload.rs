@@ -18,7 +18,6 @@ use sha2::{Digest, Sha256};
 use tokio::{fs, io::AsyncWriteExt};
 use uuid::Uuid;
 
-use super::cli_upload::resolve_root_and_dir;
 use crate::backend::{
   error::AppError, extractor::auth::auth_middleware, state::AppState,
   utils::validate::validate_upload_filename,
@@ -51,6 +50,15 @@ struct UpdateNote {
 }
 
 async fn checked_dir(state: &AppState, path: &str) -> Option<std::path::PathBuf> {
+  checked_dir_with_storage(state, path)
+    .await
+    .map(|(_, dir)| dir)
+}
+
+async fn checked_dir_with_storage(
+  state: &AppState,
+  path: &str,
+) -> Option<(crate::backend::db::storage::StorageDatabase, std::path::PathBuf)> {
   if path.trim() != path
     || path.split('/').any(|part| {
       !validate_upload_filename(part)
@@ -62,10 +70,12 @@ async fn checked_dir(state: &AppState, path: &str) -> Option<std::path::PathBuf>
   {
     return None;
   }
-  let (root, dir) = resolve_root_and_dir(state, path).await.ok()??;
+  let (storage, root, dir) = super::cli_upload::resolve_storage_root_and_dir(state, path)
+    .await
+    .ok()??;
   let root = fs::canonicalize(root).await.ok()?;
   let dir = fs::canonicalize(dir).await.ok()?;
-  (dir.starts_with(root) && fs::metadata(&dir).await.ok()?.is_dir()).then_some(dir)
+  (dir.starts_with(root) && fs::metadata(&dir).await.ok()?.is_dir()).then_some((storage, dir))
 }
 
 fn digest(token: &str) -> String {
@@ -179,7 +189,7 @@ async fn upload(
   if !authorized {
     return Ok(StatusCode::UNAUTHORIZED.into_response());
   }
-  let Some(dir) = checked_dir(&state, &path).await else {
+  let Some((storage, dir)) = checked_dir_with_storage(&state, &path).await else {
     return Ok(StatusCode::FORBIDDEN.into_response());
   };
   while let Some(mut field) = multipart.next_field().await? {
@@ -193,11 +203,19 @@ async fn upload(
     else {
       return Ok((StatusCode::BAD_REQUEST, "Invalid filename").into_response());
     };
+    if let Err(msg) = storage.validate_upload(&filename, None) {
+      return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+    }
     let temp = tempfile::Builder::new()
       .prefix(".storkitty-upload-")
       .tempfile_in(&dir)?;
     let mut writer = fs::File::from_std(temp.reopen()?);
+    let mut written: u64 = 0;
     while let Some(chunk) = field.chunk().await? {
+      written += chunk.len() as u64;
+      if let Err(msg) = storage.validate_upload(&filename, Some(written)) {
+        return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+      }
       writer.write_all(&chunk).await?;
     }
     writer.flush().await?;

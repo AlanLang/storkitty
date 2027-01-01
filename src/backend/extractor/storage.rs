@@ -85,9 +85,10 @@ pub fn ensure_within_root(root: &FsPath, target: &FsPath) -> Result<(), AppError
 struct StorageResolved {
   pub root: PathBuf,
   pub full: SafePath,
+  pub config: db::storage::StorageDatabase,
 }
 
-async fn resolve_storage<S>(parts: &mut Parts, state: &S) -> Result<StorageResolved, Response>
+async fn resolve_storage<S>(parts: &mut Parts, state: &S) -> Result<StorageResolved, Box<Response>>
 where
   AppState: FromRef<S>,
   S: Send + Sync,
@@ -96,19 +97,21 @@ where
   let Path(raw_path) = Path::<String>::from_request_parts(parts, state)
     .await
     .map_err(|err| {
-      Response::builder()
-        .status(StatusCode::BAD_REQUEST)
-        .body(Body::from(err.to_string()))
-        .unwrap()
+      Box::new(
+        Response::builder()
+          .status(StatusCode::BAD_REQUEST)
+          .body(Body::from(err.to_string()))
+          .unwrap(),
+      )
     })?;
 
   if !utils::validate::is_safe_relative_path(&raw_path) {
-    return Err(
+    return Err(Box::new(
       Response::builder()
         .status(StatusCode::BAD_REQUEST)
         .body(Body::from("存储路径不合法"))
         .unwrap(),
-    );
+    ));
   }
 
   // 2. 分割 path: storage_path + relative_path
@@ -120,20 +123,22 @@ where
     db::storage::get_storage_by_path(&conn, &storage_path)
       .context("存储不存在")
       .map_err(|_| {
-        Response::builder()
-          .status(StatusCode::NOT_FOUND)
-          .body(Body::from("存储不存在"))
-          .unwrap()
+        Box::new(
+          Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::from("存储不存在"))
+            .unwrap(),
+        )
       })?
   };
 
   if storage.disabled {
-    return Err(
+    return Err(Box::new(
       Response::builder()
         .status(StatusCode::FORBIDDEN)
         .body(Body::from("存储已禁用"))
         .unwrap(),
-    );
+    ));
   }
 
   // 3. 拼接真实路径并校验不会通过符号链接越界
@@ -143,18 +148,19 @@ where
     _ => root_path.clone(),
   };
   if ensure_within_root(&root_path, &joined).is_err() {
-    return Err(
+    return Err(Box::new(
       Response::builder()
         .status(StatusCode::BAD_REQUEST)
         .body(Body::from("存储路径不合法"))
         .unwrap(),
-    );
+    ));
   }
   let full_path = SafePath::new(joined);
 
   Ok(StorageResolved {
     root: root_path,
     full: full_path,
+    config: storage,
   })
 }
 
@@ -172,7 +178,7 @@ where
   type Rejection = Response;
 
   async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-    let resolved = resolve_storage(parts, state).await?;
+    let resolved = resolve_storage(parts, state).await.map_err(|r| *r)?;
     Ok(Self(resolved.full))
   }
 }
@@ -184,6 +190,7 @@ where
 pub struct Storage {
   pub path: SafePath,
   pub root: PathBuf,
+  pub config: db::storage::StorageDatabase,
 }
 
 impl<S> FromRequestParts<S> for Storage
@@ -194,11 +201,12 @@ where
   type Rejection = Response;
 
   async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-    let resolved = resolve_storage(parts, state).await?;
+    let resolved = resolve_storage(parts, state).await.map_err(|r| *r)?;
 
     Ok(Self {
       path: resolved.full,
       root: resolved.root,
+      config: resolved.config,
     })
   }
 }

@@ -2,7 +2,7 @@ use anyhow::Context;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageDatabase {
   pub id: i64,
@@ -18,6 +18,49 @@ pub struct StorageDatabase {
   pub sort_index: i64,
   pub created_at: String,
   pub updated_at: String,
+}
+
+fn parse_extensions(raw: &str) -> Vec<String> {
+  raw
+    .split([',', ';', ' ', '\n', '\t'])
+    .map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase())
+    .filter(|s| !s.is_empty())
+    .collect()
+}
+
+impl StorageDatabase {
+  /// 校验文件名扩展名及文件大小是否符合该存储的配置规则
+  pub fn validate_upload(&self, filename: &str, file_size: Option<u64>) -> Result<(), String> {
+    let ext = std::path::Path::new(filename)
+      .extension()
+      .and_then(|e| e.to_str())
+      .map(|e| e.to_ascii_lowercase());
+
+    let allowed = parse_extensions(&self.allow_extensions);
+    if !allowed.is_empty() {
+      let matched = ext.as_deref().is_some_and(|e| allowed.iter().any(|a| a == e));
+      if !matched {
+        return Err(format!("仅允许上传以下类型文件：{}", allowed.join(", ")));
+      }
+    }
+
+    let blocked = parse_extensions(&self.block_extensions);
+    if !blocked.is_empty()
+      && let Some(ext_str) = ext.as_deref()
+      && blocked.iter().any(|b| b == ext_str)
+    {
+      return Err(format!("禁止上传 .{ext_str} 类型文件"));
+    }
+
+    if self.max_file_size > 0
+      && let Some(size) = file_size
+      && size > self.max_file_size
+    {
+      return Err(format!("文件大小超过存储限制（最大 {} 字节）", self.max_file_size));
+    }
+
+    Ok(())
+  }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -317,5 +360,18 @@ mod tests {
     // 重新启用应恢复
     enable_storage(&conn, b_id).unwrap();
     assert_eq!(get_all_enabled_storage(&conn).unwrap().len(), 2);
+  }
+
+  #[test]
+  fn validate_upload_enforces_extensions_and_size() {
+    let conn = setup_conn();
+    create_storage(&conn, sample_storage("A", "a", 0)).unwrap();
+    let storage = get_storage_by_path(&conn, "a").unwrap();
+
+    assert!(storage.validate_upload("note.txt", Some(512)).is_ok());
+    assert!(storage.validate_upload("README.MD", Some(1024)).is_ok());
+    assert!(storage.validate_upload("photo.png", Some(100)).is_err());
+    assert!(storage.validate_upload("virus.exe", Some(100)).is_err());
+    assert!(storage.validate_upload("note.txt", Some(2048)).is_err());
   }
 }

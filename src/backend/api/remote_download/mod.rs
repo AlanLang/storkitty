@@ -17,7 +17,10 @@ use tokio::task::AbortHandle;
 pub struct RemoteDownloadTask {
   pub id: String,
   pub url: String,
+  /// 虚拟存储路径（用于展示，不暴露服务端本地路径）
   pub path: String,
+  /// 服务端实际保存目录
+  pub local_dir: std::path::PathBuf,
   pub name: String,
   pub size: Option<i64>,
   pub downloaded: i64,
@@ -48,8 +51,9 @@ lazy_static! {
 
 pub fn create_remote_download_router() -> Router<AppState> {
   Router::<AppState>::new()
+    .route("/clear", post(clear::clear_remote_download))
+    .route("/retry/{id}", post(create::retry_remote_download))
     .route("/{*path}", post(create::create_remote_download))
     .route("/{*path}", get(list::list_remote_download))
     .route("/{*path}", delete(cancel::cancel_remote_download))
-    .route("/clear", post(clear::clear_remote_download))
 }

@@ -50,21 +50,13 @@ pub async fn cli_upload(
   }
 }
 
-async fn validate_token_single_use(
-  state: &AppState,
-  token: &str,
-  path: &str,
-) -> Result<String, Response> {
-  let mut tokens = state.upload_tokens.lock().await;
-  let entry = match tokens.get_mut(token) {
-    Some(e) => e,
-    None => return Err(StatusCode::UNAUTHORIZED.into_response()),
-  };
-  if entry.used || entry.created_at.elapsed().as_secs() > 3600 || entry.path != path {
-    return Err(StatusCode::UNAUTHORIZED.into_response());
+async fn validate_upload_token(state: &AppState, token: &str, path: &str) -> Option<String> {
+  let tokens = state.upload_tokens.lock().await;
+  let entry = tokens.get(token)?;
+  if entry.created_at.elapsed().as_secs() > 3600 || entry.path != path {
+    return None;
   }
-  entry.used = true;
-  Ok(entry.path.clone())
+  Some(entry.path.clone())
 }
 
 async fn handle_multipart(
@@ -73,16 +65,14 @@ async fn handle_multipart(
   token: String,
   multipart: &mut Multipart,
 ) -> Result<Response, AppError> {
-  let target_path = match validate_token_single_use(&state, &token, &path).await {
-    Ok(p) => p,
-    Err(r) => return Ok(r),
+  let Some(target_path) = validate_upload_token(&state, &token, &path).await else {
+    return Ok(StatusCode::UNAUTHORIZED.into_response());
   };
 
-  let dir_path = resolve_dir(&state, &target_path).await?;
-  if dir_path.is_none() {
+  let Some((storage, _, dir_path)) = resolve_storage_root_and_dir(&state, &target_path).await?
+  else {
     return Ok(StatusCode::FORBIDDEN.into_response());
-  }
-  let dir_path = dir_path.unwrap();
+  };
 
   while let Some(field) = multipart.next_field().await? {
     if field.name() == Some("file") {
@@ -93,7 +83,13 @@ async fn handle_multipart(
       if !utils::validate::validate_upload_filename(&filename) {
         return Ok((StatusCode::BAD_REQUEST, "Invalid filename").into_response());
       }
+      if let Err(msg) = storage.validate_upload(&filename, None) {
+        return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+      }
       let data = field.bytes().await?;
+      if let Err(msg) = storage.validate_upload(&filename, Some(data.len() as u64)) {
+        return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+      }
       fs::write(dir_path.join(&filename), data).await?;
       return Ok(StatusCode::OK.into_response());
     }
@@ -136,41 +132,32 @@ async fn handle_chunk(
     return Ok((StatusCode::BAD_REQUEST, "Invalid filename").into_response());
   }
 
-  // 验证 token：分片上传期间不标记为 used，仅在最后一片合并后标记
-  let target_path = {
-    let mut tokens = state.upload_tokens.lock().await;
-    let entry = match tokens.get_mut(&token) {
-      Some(e) => e,
-      None => return Ok(StatusCode::UNAUTHORIZED.into_response()),
-    };
-    if entry.used || entry.created_at.elapsed().as_secs() > 3600 || entry.path != path {
-      return Ok(StatusCode::UNAUTHORIZED.into_response());
-    }
-    // 第一片时绑定文件名，后续片必须同名
-    if let Some(ref uploading) = entry.uploading_filename {
-      if *uploading != filename {
-        return Ok(StatusCode::UNAUTHORIZED.into_response());
-      }
-    } else {
-      entry.uploading_filename = Some(filename.clone());
-    }
-    entry.path.clone()
+  let Some(target_path) = validate_upload_token(&state, &token, &path).await else {
+    return Ok(StatusCode::UNAUTHORIZED.into_response());
   };
 
-  let (root_path, dir_path) = match resolve_root_and_dir(&state, &target_path).await? {
-    Some(p) => p,
-    None => return Ok(StatusCode::FORBIDDEN.into_response()),
+  let Some((storage, root_path, dir_path)) =
+    resolve_storage_root_and_dir(&state, &target_path).await?
+  else {
+    return Ok(StatusCode::FORBIDDEN.into_response());
   };
 
-  // 读取 body
+  if let Err(msg) = storage.validate_upload(&filename, None) {
+    return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+  }
+
   let body = axum::body::to_bytes(request.into_body(), usize::MAX).await?;
 
-  // 计算 hash，保存分片
   let mut hasher = Sha256::new();
   hasher.update(&body);
   let chunk_hash = hex::encode(hasher.finalize());
 
-  let chunks_dir = root_path.join(".storkitty").join("chunks").join(&filename);
+  // 按 token + 文件名哈希隔离分片目录，避免不同文件/会话互相干扰
+  let session_key = hex::encode(Sha256::digest(format!("{token}:{filename}").as_bytes()));
+  let chunks_dir = root_path
+    .join(".storkitty")
+    .join("cli-chunks")
+    .join(&session_key[..16]);
   if !chunks_dir.exists() {
     fs::create_dir_all(&chunks_dir).await?;
   }
@@ -180,52 +167,72 @@ async fn handle_chunk(
     fs::write(&chunk_path, body).await?;
   }
 
-  // 检查是否所有分片都已到齐
   let mut found = vec![None; total_chunks];
   let mut entries = fs::read_dir(&chunks_dir).await?;
   while let Some(entry) = entries.next_entry().await? {
     let name = entry.file_name().to_string_lossy().to_string();
     if let Some((idx_str, _)) = name.split_once('_')
       && let Ok(idx) = idx_str.parse::<usize>()
-        && idx < total_chunks {
-          found[idx] = Some(entry.path());
-        }
+      && idx < total_chunks
+    {
+      found[idx] = Some(entry.path());
+    }
   }
 
   if found.iter().all(|c| c.is_some()) {
-    // 合并
-    let final_path = dir_path.join(&filename);
+    let merge_lock_path = chunks_dir.join(".merging");
+    match OpenOptions::new()
+      .create_new(true)
+      .write(true)
+      .open(&merge_lock_path)
+      .await
+    {
+      Ok(_) => {}
+      Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+        return Ok(StatusCode::OK.into_response());
+      }
+      Err(err) => return Err(err.into()),
+    }
+
+    let assembled = chunks_dir.join("assembled");
     let mut final_file = OpenOptions::new()
       .create(true)
       .write(true)
       .truncate(true)
-      .open(&final_path)
+      .open(&assembled)
       .await?;
+    let mut total_written: u64 = 0;
     for chunk in found.iter().flatten() {
-      final_file.write_all(&fs::read(chunk).await?).await?;
+      let data = fs::read(chunk).await?;
+      total_written += data.len() as u64;
+      if let Err(msg) = storage.validate_upload(&filename, Some(total_written)) {
+        drop(final_file);
+        let _ = fs::remove_dir_all(&chunks_dir).await;
+        return Ok((StatusCode::BAD_REQUEST, msg).into_response());
+      }
+      final_file.write_all(&data).await?;
     }
+    final_file.flush().await?;
+    drop(final_file);
+
+    fs::rename(&assembled, dir_path.join(&filename)).await?;
     fs::remove_dir_all(&chunks_dir).await?;
-
-    // 最后一片合并完成后标记 token 为已用
-    state.upload_tokens.lock().await.get_mut(&token).map(|e| e.used = true);
-
     log::info!("CLI chunked upload complete: {}", filename);
   }
 
   Ok(StatusCode::OK.into_response())
 }
 
-async fn resolve_dir(
+pub(super) async fn resolve_storage_root_and_dir(
   state: &AppState,
   target_path: &str,
-) -> anyhow::Result<Option<std::path::PathBuf>> {
-  Ok(resolve_root_and_dir(state, target_path).await?.map(|(_, d)| d))
-}
-
-pub(super) async fn resolve_root_and_dir(
-  state: &AppState,
-  target_path: &str,
-) -> anyhow::Result<Option<(std::path::PathBuf, std::path::PathBuf)>> {
+) -> anyhow::Result<
+  Option<(
+    db::storage::StorageDatabase,
+    std::path::PathBuf,
+    std::path::PathBuf,
+  )>,
+> {
   if !utils::validate::is_safe_relative_path(target_path) {
     anyhow::bail!("路径不合法");
   }
@@ -245,5 +252,5 @@ pub(super) async fn resolve_root_and_dir(
   if crate::backend::extractor::storage::ensure_within_root(&root, &dir).is_err() {
     anyhow::bail!("路径不合法");
   }
-  Ok(Some((root, dir)))
+  Ok(Some((storage, root, dir)))
 }
